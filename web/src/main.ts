@@ -1,5 +1,5 @@
 import { ChennaiOneClient, ApiError } from "@chennai-one/sdk";
-import { createMap, LiveBusLayer, addStopMarkers } from "./map.js";
+import { createMap, LiveBusLayer, StopLayer } from "./map.js";
 
 // Headers the real backend expects alongside `token` (see README's "Base
 // URL and headers" section / openapi.json's header components). The
@@ -139,6 +139,7 @@ async function startMap() {
   const center = { lat: 13.0827, lon: 80.2707 }; // Chennai; replace with real geolocation
   const map = createMap("map", center);
   const liveBuses = new LiveBusLayer(map);
+  const stops = new StopLayer(map);
 
   document.getElementById("load-route")!.addEventListener("click", async () => {
     const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
@@ -162,7 +163,7 @@ async function startMap() {
       }
 
       const route = await client.frfsRoute(routeCode);
-      addStopMarkers(map, route.stops);
+      stops.setStops(route.stops);
       map.setView([route.startPoint.lat, route.startPoint.lon]);
       statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
       startPolling(route, routeCode);

@@ -60,8 +60,16 @@ export class LiveBusLayer {
   }
 }
 
-export function addStopMarkers(map: L.Map, stops: RouteStop[]) {
-  for (const stop of stops) {
-    L.marker([stop.lat, stop.lon], { icon: stopIcon }).bindTooltip(stop.name).addTo(map);
+/** Clears the previous route's stop markers before drawing the new route's. */
+export class StopLayer {
+  private markers: L.Marker[] = [];
+
+  constructor(private map: L.Map) {}
+
+  setStops(stops: RouteStop[]) {
+    for (const marker of this.markers) marker.remove();
+    this.markers = stops.map((stop) =>
+      L.marker([stop.lat, stop.lon], { icon: stopIcon }).bindTooltip(stop.name).addTo(this.map),
+    );
   }
 }
