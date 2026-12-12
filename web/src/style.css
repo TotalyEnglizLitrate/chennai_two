@@ -157,14 +157,14 @@ h2 {
 }
 
 #topbar button.primary {
-  background: var(--accent);
+  background: var(--primary);
   color: var(--b00);
-  border-color: var(--accent);
+  border-color: var(--primary);
   font-weight: 600;
 }
 
 #topbar button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 85%, white);
+  background: var(--primary-hover);
 }
 
 /* ---- buttons / inputs (shared) ----------------------------------------- */
