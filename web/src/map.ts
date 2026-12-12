@@ -4,8 +4,12 @@ import type { RouteStop, TrackedVehicle } from "@chennai-one/sdk";
 
 export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
   const map = L.map(elementId).setView([center.lat, center.lon], 14);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap contributors",
+  // CARTO's "Positron, no labels" basemap: same OSM data, but a flat,
+  // minimal style with the text/POI clutter stripped out — markers (stops,
+  // buses) stay the focus instead of competing with street/place labels.
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", {
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
     maxZoom: 19,
   }).addTo(map);
   return map;
