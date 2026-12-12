@@ -1,0 +1,16 @@
+{
+  "name": "@chennai-one/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Typed client for the reverse-engineered Chennai One (CUMTA) mobile API. See ../openapi.json for the full spec this is generated against by hand.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chennai One — web (preliminary)</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="login">
+      <h1>Chennai One (web)</h1>
+      <p class="hint">Preliminary speed-test client. Same backend as the app.</p>
+      <form id="phone-form">
+        <input id="phone" type="tel" placeholder="Mobile number" autocomplete="tel" required />
+        <button type="submit">Send OTP</button>
+      </form>
+      <form id="otp-form" hidden>
+        <input id="otp" type="text" inputmode="numeric" placeholder="OTP" required />
+        <button type="submit">Verify</button>
+      </form>
+    </div>
+
+    <div id="app" hidden>
+      <div id="map"></div>
+      <div id="panel">
+        <label>
+          Route code
+          <input id="route-code" type="text" placeholder="e.g. 205" />
+        </label>
+        <button id="load-route">Show route + live buses</button>
+        <div id="status"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

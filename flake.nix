@@ -59,6 +59,10 @@
           default = pkgs.mkShell {
             packages = with pkgs; [ openssl mitmproxy hermes-dec apkeditor apktool jadx apksigner android-tools jre ];
           };
+          # nix develop .#web -- sdk/ + web/ (preliminary web client, see STACK.md)
+          web = pkgs.mkShell {
+            packages = with pkgs; [ nodejs_22 ];
+          };
         });
     };
 }

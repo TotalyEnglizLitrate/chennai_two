@@ -1,0 +1,134 @@
+/**
+ * Hand-written against the real, captured schemas in ../../openapi.json
+ * (search that file for "x-source": "captured traffic" to see the source
+ * for each shape below). Only the endpoints needed for the map/tracking/
+ * ticket-activation demo are typed; see openapi.json for everything else.
+ */
+
+export interface LatLon {
+  lat: number;
+  lon: number;
+}
+
+// POST /auth
+export interface AuthRequest {
+  mobileNumber: string;
+  mobileCountryCode: string;
+  merchantId?: string;
+  allowBlockedUserLogin?: boolean;
+}
+
+export interface AuthInfo {
+  attempts: number;
+  authId: string;
+  authType: string;
+  depotCode: string | null;
+  isDepotAdmin: boolean | null;
+  isPersonBlocked?: boolean;
+  person: unknown | null;
+  token: string | null;
+}
+
+// POST /auth/{authId}/verify
+export interface VerifyOtpRequest {
+  otp: string;
+  deviceToken?: string;
+  commsConsent?: boolean;
+}
+
+export interface VerifyOtpResponse {
+  person: unknown;
+  token: string;
+}
+
+// POST /nearbyDrivers
+export interface NearbyDriversRequest {
+  location: LatLon;
+  radius: number;
+  travelMode: "Bus";
+}
+
+export interface TrackedVehicle {
+  bearing: number;
+  currentLocation: LatLon;
+  distance: number;
+  routeCode: string;
+  routeState: string;
+  serviceSubTypes: string[] | null;
+  shortName: string;
+  vehicleNumber: string;
+}
+
+export interface VehicleDataBucket {
+  radius: number;
+  travelMode: "Bus";
+  vehicleInfo: {
+    contents: {
+      serviceTierName: string;
+      serviceType: string;
+      vehicles: TrackedVehicle[];
+    };
+    tag: string;
+  };
+}
+
+export interface NearbyDriversResponse {
+  vehicleDataBuckets: VehicleDataBucket[];
+}
+
+// GET /frfs/route/{routeCode}
+export interface RouteStop {
+  code: string;
+  name: string;
+  lat: number;
+  lon: number;
+  sequenceNum: number;
+  distance: number | null;
+  towards: string | null;
+}
+
+export interface RouteDetails {
+  code: string;
+  shortName: string;
+  longName: string;
+  startPoint: LatLon;
+  endPoint: LatLon;
+  stops: RouteStop[];
+  totalStops: number;
+  integratedBppConfigId: string;
+}
+
+// GET /nextVehicleDetails/{routeCode}/{stopCode}
+export interface UpcomingVehicle {
+  arrivalTimeInSeconds: number | null;
+  routeCode: string;
+  serviceName: string;
+  serviceType: string;
+  source: string;
+}
+
+export interface NextVehicleDetailsResponse {
+  upcomingVehicles: UpcomingVehicle[];
+}
+
+// POST /multimodal/{journeyId}/order/{legOrder}/subleg/{subLegOrder}/setOnboardedVehicleDetails
+export interface SetOnboardedVehicleDetailsRequest {
+  vehicleNumber: string;
+}
+
+export interface ApiError {
+  errorCode: string;
+  errorMessage: string | null;
+  errorPayload: unknown;
+}
+
+// Deliberately loose: the real journey object is large (fare, stops, ticket
+// QR payload, ...) and not all of it matters for this demo. See
+// JourneyInfoResp in openapi.json for the full shape if you need more of it.
+export interface JourneyInfo {
+  journeyId: string;
+  journeyStatus: string;
+  legs: unknown[];
+  totalFare: { amount: number; currency: string };
+  [key: string]: unknown;
+}

@@ -2,3 +2,6 @@ apk/
 out/
 .android/
 capture/
+node_modules/
+*/dist/
+web/.env

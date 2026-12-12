@@ -1,0 +1,98 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  color: #1a1a1a;
+}
+
+#login {
+  max-width: 320px;
+  margin: 15vh auto;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.hint {
+  color: #666;
+  font-size: 0.85rem;
+}
+
+#login form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+#login input {
+  flex: 1;
+  padding: 0.6rem;
+  font-size: 1rem;
+}
+
+#login button {
+  padding: 0.6rem 1rem;
+}
+
+#app {
+  display: flex;
+  height: 100vh;
+}
+
+#map {
+  flex: 1;
+  height: 100%;
+}
+
+#panel {
+  width: 280px;
+  padding: 1rem;
+  border-left: 1px solid #ddd;
+  overflow-y: auto;
+}
+
+#panel label {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 0.5rem;
+}
+
+#panel input {
+  width: 100%;
+  padding: 0.4rem;
+  margin-top: 0.25rem;
+}
+
+#panel button {
+  width: 100%;
+  padding: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+#status {
+  font-size: 0.8rem;
+  color: #555;
+  white-space: pre-wrap;
+}
+
+.stop-marker {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #1a73e8;
+  border: 2px solid white;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.4);
+}
+
+.bus-marker {
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: #d93025;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: transform 0.3s linear;
+}
