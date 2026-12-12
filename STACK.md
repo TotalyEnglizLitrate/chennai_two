@@ -52,11 +52,13 @@ inferred-optional type, and `/auth/{authId}/verify` requires a `deviceToken`
 also wrongly typed as optional. Both are now required in `sdk/src/types.ts`
 and generated/persisted correctly in `web/src/main.ts`.
 
-**`/auth` rate limit**: observed at a **10-hour** window — retriggering it
-on every page reload while testing login (e.g. by not caching the token)
-got an account rate-limited for that long. `web/src/main.ts` now caches the
-verified token in `localStorage` specifically to avoid re-hitting `/auth`
-on reload; see `cacheToken`/`clearCachedToken` there.
+**`/auth` rate limit escalates**: the first violation (retriggering it on
+every page reload while testing login) got a **600s (10 min)** cooldown; a
+further attempt during/soon after that escalated it to **10 hours**. Treat
+it as a backoff that gets much worse on repeat offense, not a flat window —
+don't retry `/auth` to "test if it's cleared yet." `web/src/main.ts` now
+caches the verified token in `localStorage` specifically to avoid re-hitting
+`/auth` on reload; see `cacheToken`/`clearCachedToken` there.
 
 ## When/if this becomes a native app
 
