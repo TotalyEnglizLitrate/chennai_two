@@ -126,6 +126,10 @@ h2 {
 button {
   font: inherit;
   font-size: 0.85rem;
+  /* one size, one line: every button is the same height and never wraps */
+  white-space: nowrap;
+  min-height: 2.4rem;
+  line-height: 1.2;
   padding: 0.5rem 0.9rem;
   border-radius: 8px;
   border: 1px solid #c3ccd9;
@@ -486,7 +490,7 @@ details.past summary {
   width: 100%;
 }
 
-.card button + button,
+.card button + button:not(.pin-buttons *),
 .card .row + button {
   margin-top: 0.4rem;
 }
@@ -637,12 +641,16 @@ details.past summary {
 }
 
 .pin-buttons {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.4rem;
 }
 
 .pin-buttons button {
-  flex: 1;
+  margin: 0; /* beats ".card button + button", which pushed B and Clear down */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 0.5rem 0.4rem;
 }
 
@@ -808,13 +816,6 @@ details.past summary {
     min-height: 44px;
   }
 
-  .pin-buttons {
-    flex-wrap: wrap;
-  }
-
-  .pin-buttons button {
-    min-width: 30%;
-  }
 
   .row {
     flex-direction: column;
@@ -833,4 +834,25 @@ details.past summary {
   .leaflet-top {
     margin-top: 0.25rem;
   }
+}
+
+.search-bar {
+  position: sticky;
+  top: 3.1rem;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #eef4ff;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.search-bar[hidden] {
+  display: none;
 }

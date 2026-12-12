@@ -67,13 +67,17 @@
           </div>
         </div>
         <div id="view-plan" role="tabpanel" aria-labelledby="tab-plan">
+        <div id="search-bar" class="search-bar" hidden>
+          <span>Showing search results</span>
+          <button id="quit-search" type="button" title="Clear the search (Esc)">Quit search</button>
+        </div>
         <section class="card">
           <h2>Track a bus</h2>
           <label>
             Bus number or route code
             <input id="route-code" type="text" placeholder="e.g. 19, 7H or 515" autocomplete="off" />
           </label>
-          <button id="load-route" class="primary" type="button">Show route &amp; live buses</button>
+          <button id="load-route" class="primary" type="button" disabled>Track bus</button>
           <label id="route-variant-label" hidden>
             Direction
             <select id="route-variant"></select>
@@ -93,15 +97,15 @@
             <div id="destination-suggestions" class="suggestions" hidden></div>
           </label>
           <p class="hint">Tip: you can also click stops on the map (first click is From, second is To).</p>
-          <button id="find-routes" class="primary" type="button">Find buses</button>
+          <button id="find-routes" class="primary" type="button" disabled>Find buses</button>
         </section>
 
         <section class="card">
           <h2>Find buses between two map points</h2>
           <div class="pin-buttons">
-            <button id="pick-start" type="button">Pick start (A)</button>
-            <button id="pick-end" type="button">Pick end (B)</button>
-            <button id="clear-pins" type="button">Clear all</button>
+            <button id="pick-start" type="button">Start (A)</button>
+            <button id="pick-end" type="button">End (B)</button>
+            <button id="clear-pins" type="button">Clear</button>
           </div>
           <p class="hint">Press a button, then click the map. Drag a pin to adjust it.</p>
           <button id="find-pin-routes" class="primary" type="button" disabled>Find buses</button>

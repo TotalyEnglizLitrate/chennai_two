@@ -524,6 +524,7 @@ async function startMap() {
     (stop: StopMasterEntry) => {
       originStopCode = stop.cd;
       stopSelection.set("origin", stop);
+      updateSearchButtons();
     },
   );
   wireStopAutocomplete(
@@ -533,10 +534,33 @@ async function startMap() {
     (stop: StopMasterEntry) => {
       destinationStopCode = stop.cd;
       stopSelection.set("destination", stop);
+      updateSearchButtons();
     },
   );
 
   const routeLegend = document.getElementById("route-legend")!;
+
+  // Grey out the search buttons until they have what they need (the pin
+  // search does the same for A/B).
+  const loadRouteBtn = document.getElementById("load-route") as HTMLButtonElement;
+  const findRoutesBtn = document.getElementById("find-routes") as HTMLButtonElement;
+  const routeCodeInput = document.getElementById("route-code") as HTMLInputElement;
+  function updateSearchButtons() {
+    loadRouteBtn.disabled = routeCodeInput.value.trim() === "";
+    findRoutesBtn.disabled = !(originStopCode && destinationStopCode);
+  }
+  routeCodeInput.addEventListener("input", updateSearchButtons);
+  // Editing a stop box after picking from the list un-picks it, so the
+  // button can't search a stop that no longer matches what's typed.
+  originInput.addEventListener("input", () => {
+    if (originInput.value !== stopByCode.get(originStopCode ?? "")?.nm) originStopCode = undefined;
+    updateSearchButtons();
+  });
+  destinationInput.addEventListener("input", () => {
+    if (destinationInput.value !== stopByCode.get(destinationStopCode ?? "")?.nm) destinationStopCode = undefined;
+    updateSearchButtons();
+  });
+  updateSearchButtons();
 
   // Clicking a stop on the map: first click = From, next = To; clicking
   // again once both are set starts over with a new From. (If a pin is armed,
@@ -550,11 +574,13 @@ async function startMap() {
       destinationInput.value = "";
       stopSelection.clear();
       stopSelection.set("origin", stop);
+      updateSearchButtons();
       statusEl.textContent = `From: ${stop.nm}. Now click the stop you want to go to.`;
     } else {
       destinationStopCode = stop.cd;
       destinationInput.value = stop.nm;
       stopSelection.set("destination", stop);
+      updateSearchButtons();
       statusEl.textContent = `To: ${stop.nm}. Press "Find buses".`;
     }
   }
@@ -576,6 +602,7 @@ async function startMap() {
       routeLegend.innerHTML = "";
       journeyList.replaceChildren();
       allStops.setVisible(false);
+      setSearchActive(true);
       hideTicketSection();
 
       statusEl.textContent = "Looking for buses...";
@@ -630,7 +657,8 @@ async function startMap() {
     pins.arm("end");
     collapseForMapTap();
   });
-  document.getElementById("clear-pins")!.addEventListener("click", () => {
+  /** Leave any route / journey / bus search and return to the idle view. */
+  function quitSearch() {
     // Full reset back to the idle view (all stops, nothing searched).
     currentGeneration++; // invalidate any in-flight search/poll
     if (pollHandle) clearTimeout(pollHandle);
@@ -648,7 +676,22 @@ async function startMap() {
     destinationStopCode = undefined;
     originInput.value = "";
     destinationInput.value = "";
+    updateSearchButtons();
     allStops.setVisible(true);
+    setSearchActive(false);
+  }
+  const searchBar = document.getElementById("search-bar")!;
+  function setSearchActive(active: boolean) {
+    searchBar.hidden = !active;
+  }
+  document.getElementById("clear-pins")!.addEventListener("click", quitSearch);
+  document.getElementById("quit-search")!.addEventListener("click", quitSearch);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || searchBar.hidden || pins.isArmed()) return;
+    if (document.querySelector("dialog[open]")) return;
+    const t = e.target as HTMLElement | null;
+    if (t && t.matches("input, select, textarea")) return;
+    quitSearch();
   });
 
   // Searching on a phone: make sure the sheet is open to show the results.
@@ -669,6 +712,7 @@ async function startMap() {
       routeLegend.innerHTML = "";
       journeyList.replaceChildren();
       allStops.setVisible(false);
+      setSearchActive(true);
       hideTicketSection();
 
       statusEl.textContent = "Looking for buses between your two points...";
@@ -686,7 +730,7 @@ async function startMap() {
   );
 
   // --- multi-leg journey booking (Walk + Metro + Bus ... in one purchase) -
-  // Same safety shape as the single ticket: "Book journey" only prices it
+  // Same safety shape as the single ticket: "Book" only prices it
   // (initiate), a confirm dialog lists every leg and the total, and only
   // then is a payment order created and the hosted payment page opened. We
   // never mark anything paid ourselves — we poll the backend's own status.
@@ -707,7 +751,7 @@ async function startMap() {
         text.textContent = `${j.modes.join(" → ")} · ${Math.round(j.duration / 60)} min · ${fare}`;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.textContent = "Book journey";
+        btn.textContent = "Book";
         btn.className = "primary";
         btn.addEventListener("click", () => bookJourney(j.journeyId, btn));
         card.append(text, btn);
@@ -1090,7 +1134,7 @@ async function startMap() {
 
     const busesBtn = document.createElement("button");
     busesBtn.type = "button";
-    busesBtn.textContent = "Show buses on this route";
+    busesBtn.textContent = "Live buses";
     const busList = document.createElement("div");
     const ticketTier = info.selectedServiceTier?.serviceTierType;
     busesBtn.addEventListener("click", async () => {
@@ -1267,6 +1311,7 @@ async function startMap() {
     routeLegend.innerHTML = "";
       journeyList.replaceChildren();
     allStops.setVisible(false);
+    setSearchActive(true);
     stops.setStops(route.stops);
     map.setView([route.startPoint.lat, route.startPoint.lon]);
     statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
