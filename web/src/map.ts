@@ -17,16 +17,10 @@ export interface DisplayVehicle {
 
 export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
   const map = L.map(elementId).setView([center.lat, center.lon], 14);
-  // Esri's "Light Gray Canvas" basemap: flat, minimal, no text/POI clutter —
-  // and unlike CARTO's basemap tiles, doesn't require an API key. Markers
-  // (stops, buses) stay the focus instead of competing with street labels.
-  L.tileLayer(
-    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    {
-      attribution: "Tiles &copy; Esri",
-      maxZoom: 16,
-    },
-  ).addTo(map);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 19,
+  }).addTo(map);
   return map;
 }
 
@@ -198,6 +192,10 @@ export class PinLayer {
     });
   }
 
+  isArmed(): boolean {
+    return this.armed !== null;
+  }
+
   /** The next map click places this pin. */
   arm(kind: PinKind) {
     this.armed = kind;
@@ -234,39 +232,133 @@ export class PinLayer {
   }
 }
 
+// At this zoom and above, stops are drawn individually; below it they are
+// grouped into count bubbles. Grid cell size in screen pixels.
+const CLUSTER_MAX_ZOOM = 15;
+const CLUSTER_CELL_PX = 50;
+
 /**
- * Every bus stop city-wide (8000+) as small dots — the idle backdrop shown
- * when no route or search is on screen. Drawn on a shared canvas renderer:
- * thousands of DOM markers would make panning sluggish.
+ * Every bus stop city-wide (8000+) — the idle backdrop shown when no route
+ * or search is on screen. Zoomed out, stops are grouped by a screen-space
+ * grid into count bubbles (click one to zoom in); zoomed in they're small
+ * dots on a shared canvas renderer. Only stops inside the padded viewport
+ * are processed, so cost tracks what's visible, not the 8000 total.
+ * (Hand-rolled instead of leaflet.markercluster to avoid another dependency.)
  */
 export class AllStopsLayer {
   private group = L.layerGroup();
   private visible = false;
+  private renderer = L.canvas({ padding: 0.5 });
+  private stops: StopMasterEntry[];
+  private rebuildBound = () => this.rebuild();
 
   constructor(
     private map: L.Map,
     stops: StopMasterEntry[],
+    private onStopClick?: (stop: StopMasterEntry) => void,
   ) {
-    const renderer = L.canvas({ padding: 0.5 });
-    for (const s of stops) {
-      if (s.vt !== "BUS") continue;
-      L.circleMarker([s.lt, s.ln], {
-        renderer,
-        radius: 3,
-        color: "#555",
-        fillColor: "#888",
-        fillOpacity: 0.7,
-        weight: 1,
-      })
-        .bindTooltip(s.pf ? `${s.nm} — ${s.pf}` : s.nm)
-        .addTo(this.group);
-    }
+    this.stops = stops.filter((s) => s.vt === "BUS");
   }
 
   setVisible(visible: boolean) {
     if (visible === this.visible) return;
     this.visible = visible;
-    if (visible) this.group.addTo(this.map);
-    else this.group.remove();
+    if (visible) {
+      this.group.addTo(this.map);
+      this.map.on("moveend", this.rebuildBound); // also fires after zoom
+      this.rebuild();
+    } else {
+      this.map.off("moveend", this.rebuildBound);
+      this.group.clearLayers();
+      this.group.remove();
+    }
+  }
+
+  private dot(s: StopMasterEntry): L.CircleMarker {
+    return L.circleMarker([s.lt, s.ln], {
+      renderer: this.renderer,
+      radius: 5,
+      color: "#005fcc", // deep blue outline keeps the dot readable on any tile colour
+      fillColor: "#00d9ff", // bright cyan
+      fillOpacity: 1,
+      weight: 2,
+    })
+      .bindTooltip(s.pf ? `${s.nm} — ${s.pf}` : s.nm)
+      .on("click", () => this.onStopClick?.(s));
+  }
+
+  private rebuild() {
+    this.group.clearLayers();
+    const zoom = Math.round(this.map.getZoom());
+    const bounds = this.map.getBounds().pad(0.3);
+    const inView = this.stops.filter((s) => bounds.contains([s.lt, s.ln]));
+
+    if (zoom > CLUSTER_MAX_ZOOM) {
+      for (const s of inView) this.dot(s).addTo(this.group);
+      return;
+    }
+
+    const cells = new Map<string, StopMasterEntry[]>();
+    for (const s of inView) {
+      const p = this.map.project([s.lt, s.ln], zoom);
+      const key = `${Math.floor(p.x / CLUSTER_CELL_PX)}:${Math.floor(p.y / CLUSTER_CELL_PX)}`;
+      const cell = cells.get(key);
+      if (cell) cell.push(s);
+      else cells.set(key, [s]);
+    }
+
+    for (const members of cells.values()) {
+      if (members.length === 1) {
+        this.dot(members[0]).addTo(this.group);
+        continue;
+      }
+      const lat = members.reduce((a, s) => a + s.lt, 0) / members.length;
+      const lng = members.reduce((a, s) => a + s.ln, 0) / members.length;
+      const size = members.length < 10 ? 14 : members.length < 100 ? 18 : 22;
+      L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: "stop-cluster",
+          html: `<span>${members.length}</span>`,
+          iconSize: [size, size],
+        }),
+      })
+        .on("click", () => {
+          const b = L.latLngBounds(members.map((s): L.LatLngTuple => [s.lt, s.ln]));
+          // Stops at one spot would fit to max zoom; always at least zoom in.
+          this.map.fitBounds(b, { padding: [40, 40], maxZoom: CLUSTER_MAX_ZOOM + 2 });
+        })
+        .addTo(this.group);
+    }
+  }
+}
+
+export type StopRole = "origin" | "destination";
+
+/** Ringed markers for the stops picked as From/To for stop-to-stop search. */
+export class StopSelectionLayer {
+  private markers: Partial<Record<StopRole, L.CircleMarker>> = {};
+
+  constructor(private map: L.Map) {}
+
+  set(role: StopRole, stop: StopMasterEntry | undefined) {
+    this.markers[role]?.remove();
+    delete this.markers[role];
+    if (!stop) return;
+    const color = role === "origin" ? "#2e7d32" : "#c62828";
+    this.markers[role] = L.circleMarker([stop.lt, stop.ln], {
+      radius: 10,
+      color,
+      fillColor: color,
+      fillOpacity: 0.25,
+      weight: 3,
+      interactive: false,
+    })
+      .bindTooltip(`${role === "origin" ? "From" : "To"}: ${stop.nm}`, { permanent: true, direction: "top", offset: [0, -8] })
+      .addTo(this.map);
+  }
+
+  clear() {
+    this.set("origin", undefined);
+    this.set("destination", undefined);
   }
 }

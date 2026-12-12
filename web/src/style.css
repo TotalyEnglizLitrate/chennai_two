@@ -209,3 +209,16 @@ body {
   margin: 0.5rem auto;
   background: white;
 }
+
+.stop-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(85, 85, 85, 0.75);
+  box-sizing: border-box;
+  border: 1px solid white;
+  color: white;
+  font: 600 0.55rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}

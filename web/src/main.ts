@@ -6,6 +6,7 @@ import {
   RouteOverlayLayer,
   PinLayer,
   AllStopsLayer,
+  StopSelectionLayer,
   ROUTE_OVERLAY_COLORS,
   type DisplayVehicle,
 } from "./map.js";
@@ -182,7 +183,8 @@ async function startMap() {
 
   // Idle backdrop: every bus stop, hidden whenever a route or search is
   // shown (each of those draws its own stops) and restored by "Clear".
-  const allStops = new AllStopsLayer(map, routeMaster.stops);
+  const stopSelection = new StopSelectionLayer(map);
+  const allStops = new AllStopsLayer(map, routeMaster.stops, (stop) => selectStop(stop));
   allStops.setVisible(true);
 
   // Route details are stable for the session, so a route already looked up
@@ -249,6 +251,39 @@ async function startMap() {
     withGeneration((myGeneration) => loadRoute(variantSelect.value, myGeneration)),
   );
 
+  const stopByCode = new Map(routeMaster.stops.map((st) => [st.cd, st]));
+
+  /**
+   * Fetches (cached) route shapes for these codes, draws them all in the
+   * overlay with a legend, and returns a "N route(s) shown" summary — or
+   * null if a newer action superseded this one meanwhile. Capped at the
+   * palette length so one search can't fan out into dozens of calls.
+   */
+  async function showRouteCodes(allCodes: string[], myGeneration: number): Promise<string | null> {
+    const codes = allCodes.slice(0, MAX_OVERLAY_ROUTES);
+    const routes = await Promise.all(
+      codes.map(async (code) => {
+        let route = routeCache.get(code);
+        if (!route) {
+          route = await client.frfsRoute(code);
+          routeCache.set(code, route);
+        }
+        return route;
+      }),
+    );
+    if (myGeneration !== currentGeneration) return null;
+
+    routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
+    routeLegend.innerHTML = routes
+      .map(
+        (r, i) =>
+          `<div class="legend-item"><span class="legend-swatch" style="background:${ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length]}"></span>${r.shortName}: ${r.longName}</div>`,
+      )
+      .join("");
+    const omitted = allCodes.length - codes.length;
+    return `${codes.length} route(s) shown${omitted > 0 ? ` (${omitted} more omitted)` : ""}.`;
+  }
+
   // --- point-to-point route search: "what buses go from A to B" --------
 
   let originStopCode: string | undefined;
@@ -260,16 +295,43 @@ async function startMap() {
     originInput,
     document.getElementById("origin-suggestions")!,
     routeMaster.stops,
-    (stop: StopMasterEntry) => (originStopCode = stop.cd),
+    (stop: StopMasterEntry) => {
+      originStopCode = stop.cd;
+      stopSelection.set("origin", stop);
+    },
   );
   wireStopAutocomplete(
     destinationInput,
     document.getElementById("destination-suggestions")!,
     routeMaster.stops,
-    (stop: StopMasterEntry) => (destinationStopCode = stop.cd),
+    (stop: StopMasterEntry) => {
+      destinationStopCode = stop.cd;
+      stopSelection.set("destination", stop);
+    },
   );
 
   const routeLegend = document.getElementById("route-legend")!;
+
+  // Clicking a stop on the map: first click = From, next = To; clicking
+  // again once both are set starts over with a new From. (If a pin is armed,
+  // the map click places that pin instead — the stop click is ignored.)
+  function selectStop(stop: StopMasterEntry) {
+    if (pins.isArmed()) return;
+    if (!originStopCode || destinationStopCode) {
+      originStopCode = stop.cd;
+      destinationStopCode = undefined;
+      originInput.value = stop.nm;
+      destinationInput.value = "";
+      stopSelection.clear();
+      stopSelection.set("origin", stop);
+      statusEl.textContent = `From: ${stop.nm}. Click another stop for the destination.`;
+    } else {
+      destinationStopCode = stop.cd;
+      destinationInput.value = stop.nm;
+      stopSelection.set("destination", stop);
+      statusEl.textContent = `To: ${stop.nm}. Press "Find routes".`;
+    }
+  }
 
   document.getElementById("find-routes")!.addEventListener("click", () =>
     withGeneration(async (myGeneration) => {
@@ -293,33 +355,31 @@ async function startMap() {
       const result = await client.routesBetweenStops(originStopCode, destinationStopCode);
       if (myGeneration !== currentGeneration) return;
 
-      const codes = (result.alternateRouteCodes ?? []).slice(0, MAX_OVERLAY_ROUTES);
-      if (codes.length === 0) {
-        statusEl.textContent = "No routes found between those two stops.";
+      const direct = result.alternateRouteCodes ?? [];
+      if (direct.length > 0) {
+        const summary = await showRouteCodes(direct, myGeneration);
+        if (summary) statusEl.textContent = `${summary} Live tracking isn't shown for point-to-point search yet — pick one bus number above to track it live.`;
         return;
       }
 
-      const routes = await Promise.all(
-        codes.map(async (code) => {
-          let route = routeCache.get(code);
-          if (!route) {
-            route = await client.frfsRoute(code);
-            routeCache.set(code, route);
-          }
-          return route;
-        }),
-      );
+      // No direct route between the two stops. Fall back to the same search
+      // the map pins use (multimodalSearch at the stops' coordinates), which
+      // can find journeys with transfers or a walk between stops.
+      const from = stopByCode.get(originStopCode);
+      const to = stopByCode.get(destinationStopCode);
+      if (!from || !to) {
+        statusEl.textContent = "No direct route between those two stops.";
+        return;
+      }
+      statusEl.textContent = "No direct route — searching for journeys with transfers...";
+      const viaPins = await client.routesBetweenPins({ lat: from.lt, lon: from.ln }, { lat: to.lt, lon: to.ln });
       if (myGeneration !== currentGeneration) return;
-
-      routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
-      routeLegend.innerHTML = routes
-        .map(
-          (r, i) =>
-            `<div class="legend-item"><span class="legend-swatch" style="background:${ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length]}"></span>${r.shortName}: ${r.longName}</div>`,
-        )
-        .join("");
-      const omitted = (result.alternateRouteCodes?.length ?? 0) - codes.length;
-      statusEl.textContent = `${codes.length} route(s) shown${omitted > 0 ? ` (${omitted} more omitted)` : ""}. Live tracking isn't shown for point-to-point search yet — pick one bus number above to track it live.`;
+      if (viaPins.routeCodes.length === 0) {
+        statusEl.textContent = `No direct route, and the journey search found no bus routes either (${viaPins.journeys.length} journey(s) returned).`;
+        return;
+      }
+      const summary = await showRouteCodes(viaPins.routeCodes, myGeneration);
+      if (summary) statusEl.textContent = `No direct route. ${summary} These come from a journey search, so reaching the destination may need a transfer or a walk.`;
     }),
   );
 
@@ -346,6 +406,11 @@ async function startMap() {
     variantLabel.hidden = true;
     statusEl.textContent = "";
     hideTicketSection();
+    stopSelection.clear();
+    originStopCode = undefined;
+    destinationStopCode = undefined;
+    originInput.value = "";
+    destinationInput.value = "";
     allStops.setVisible(true);
   });
 
@@ -367,32 +432,12 @@ async function startMap() {
       const result = await client.routesBetweenPins(start, end);
       if (myGeneration !== currentGeneration) return;
 
-      const codes = result.routeCodes.slice(0, MAX_OVERLAY_ROUTES);
-      if (codes.length === 0) {
+      if (result.routeCodes.length === 0) {
         statusEl.textContent = `No bus routes found between those pins (${result.journeys.length} journey(s) returned, none using a bus).`;
         return;
       }
-      const routes = await Promise.all(
-        codes.map(async (code) => {
-          let route = routeCache.get(code);
-          if (!route) {
-            route = await client.frfsRoute(code);
-            routeCache.set(code, route);
-          }
-          return route;
-        }),
-      );
-      if (myGeneration !== currentGeneration) return;
-
-      routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
-      routeLegend.innerHTML = routes
-        .map(
-          (r, i) =>
-            `<div class="legend-item"><span class="legend-swatch" style="background:${ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length]}"></span>${r.shortName}: ${r.longName}</div>`,
-        )
-        .join("");
-      const omitted = result.routeCodes.length - codes.length;
-      statusEl.textContent = `${codes.length} route(s) shown${omitted > 0 ? ` (${omitted} more omitted)` : ""}.`;
+      const summary = await showRouteCodes(result.routeCodes, myGeneration);
+      if (summary) statusEl.textContent = summary;
     }),
   );
 
