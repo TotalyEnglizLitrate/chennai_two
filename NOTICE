@@ -1,0 +1,24 @@
+Chennai Two is MIT-licensed (see LICENSE), except for the following, which are
+not covered by that license and remain the property of their respective owners.
+
+- web/public/stops.json
+  Bus stop names and coordinates derived from the Chennai One / CUMTA route
+  master snapshot (see scripts/build_stops.py). Not original work of this
+  project; no rights are granted to it.
+
+- openapi.json, out/ (not distributed)
+  A description of the Chennai One backend API recovered from the official app.
+  The API, its endpoints and its data belong to their operators.
+
+- web/public/favicon.svg
+  Styled after the Chennai One app icon. The Chennai One name, logo and
+  branding belong to their owners; this project is unofficial and not
+  affiliated with or endorsed by CUMTA, MTC or the app's developers.
+
+- Map tiles (OpenStreetMap contributors, ODbL) are fetched at runtime and are
+  not part of this repository.
+
+- Third-party dependencies (see package.json files) keep their own licenses.
+
+The MIT grant covers the original source code: sdk/, web/src, scripts/, nix/,
+deploy/ and the documentation.

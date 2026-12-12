@@ -120,3 +120,8 @@ service tier — e.g. submitting an AC-tier vehicle's number against an
 Ordinary-tier ticket returns `400 VEHICLE_SERVICE_TIER_UNSERVICEABLE`. A
 success response returns the full updated journey object (fare, stops,
 ticket QR payload, etc.) with `bookingStatus` moving to `FEEDBACK_PENDING`.
+
+## License
+
+MIT for the source code (see `LICENSE`). Bundled data, the API spec and branding are
+excluded; see `NOTICE`. Unofficial; not affiliated with CUMTA or MTC.
