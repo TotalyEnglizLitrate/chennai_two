@@ -238,3 +238,26 @@ isRoundTrip, ticketData: [<per-ticket qrData string>]}]}`. The app most
 likely renders that whole JSON as the QR (per the owner's recollection; not
 verified on a scanner). `unifiedQRV2` has only been null. It is a credential
 and the debug logger redacts it.
+
+### Multi-leg journey booking (multimodal)
+
+From captured traffic: `POST /multimodalSearch` -> `journeys[]` ->
+`POST /multimodal/{journeyId}/initiate` (empty body; returns per-leg fares and
+`legExtraInfo.contents.categories[]`) -> `POST /multimodal/{journeyId}/confirm`
+with one `journeyConfirmReqElements` entry per leg (`journeyLegOrder`,
+`skipBooking: false`, `categorySelectionReq: [{quoteCategoryId, quantity: 1}]`
+for bookable legs, `[]` for Walk) -> a single `orderSdkPayload` payment order
+for the whole trip (hosted page in `payment_links.web`) ->
+`GET /multimodal/{journeyId}/booking/paymentStatus` (`paymentOrder.status`).
+
+SDK: `initiateJourney()`, `confirmJourney()`, `journeyPaymentStatus()`
+(`bookingInfo()` already existed). Web: pin-search and transfer-fallback
+results list journeys with a "Book journey" button (prices via initiate,
+per-leg confirm dialog, then confirm + payment tab + status polling).
+
+Unconfirmed: only `PENDING` was ever captured, so paid payment-status values,
+the resulting leg/ticket states and how Metro (CMRL) tickets look afterwards
+are unknown (the UI prints whatever the backend returns). Quantity is fixed at
+1 adult. Paid multi-leg journeys are not shown in "My tickets" (that view
+only lists single-mode bus journeys). `skipBooking` is always false; its
+meaning is a guess.

@@ -1,4 +1,4 @@
-import { ChennaiOneClient, ApiError, type BookedJourney, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, type BookedJourney, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -394,6 +394,7 @@ async function startMap() {
       variantLabel.hidden = true;
       routeOverlay.clear();
       routeLegend.innerHTML = "";
+      journeyList.replaceChildren();
       allStops.setVisible(false);
       hideTicketSection();
 
@@ -421,6 +422,7 @@ async function startMap() {
       statusEl.textContent = "No direct route — searching for journeys with transfers...";
       const viaPins = await client.routesBetweenPins({ lat: from.lt, lon: from.ln }, { lat: to.lt, lon: to.ln });
       if (myGeneration !== currentGeneration) return;
+      renderJourneys(viaPins.journeys);
       if (viaPins.routeCodes.length === 0) {
         statusEl.textContent = `No direct route, and the journey search found no bus routes either (${viaPins.journeys.length} journey(s) returned).`;
         return;
@@ -448,6 +450,7 @@ async function startMap() {
     pins.clear();
     routeOverlay.clear();
     routeLegend.innerHTML = "";
+      journeyList.replaceChildren();
     liveBuses.clear();
     stops.setStops([]);
     variantLabel.hidden = true;
@@ -472,12 +475,14 @@ async function startMap() {
       variantLabel.hidden = true;
       routeOverlay.clear();
       routeLegend.innerHTML = "";
+      journeyList.replaceChildren();
       allStops.setVisible(false);
       hideTicketSection();
 
       statusEl.textContent = "Searching routes between pins...";
       const result = await client.routesBetweenPins(start, end);
       if (myGeneration !== currentGeneration) return;
+      renderJourneys(result.journeys);
 
       if (result.routeCodes.length === 0) {
         statusEl.textContent = `No bus routes found between those pins (${result.journeys.length} journey(s) returned, none using a bus).`;
@@ -487,6 +492,125 @@ async function startMap() {
       if (summary) statusEl.textContent = summary;
     }),
   );
+
+  // --- multi-leg journey booking (Walk + Metro + Bus ... in one purchase) -
+  // Same safety shape as the single ticket: "Book journey" only prices it
+  // (initiate), a confirm dialog lists every leg and the total, and only
+  // then is a payment order created and the hosted payment page opened. We
+  // never mark anything paid ourselves — we poll the backend's own status.
+
+  const journeyList = document.getElementById("journey-list")!;
+  const journeyStatusEl = document.getElementById("journey-status")!;
+  let journeyPollHandle: ReturnType<typeof setTimeout> | undefined;
+
+  const inr = (m: { amount: number } | null | undefined) => (m ? `₹${m.amount}` : "—");
+
+  function renderJourneys(journeys: Journey[]) {
+    journeyList.replaceChildren(
+      ...journeys.slice(0, 5).map((j) => {
+        const card = document.createElement("div");
+        card.className = "ticket";
+        const fare = j.totalMinFare === j.totalMaxFare ? `₹${j.totalMinFare}` : `₹${j.totalMinFare}–${j.totalMaxFare}`;
+        const text = document.createElement("div");
+        text.textContent = `${j.modes.join(" → ")} · ${Math.round(j.duration / 60)} min · ${fare}`;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "Book journey";
+        btn.addEventListener("click", () => bookJourney(j.journeyId, btn));
+        card.append(text, btn);
+        return card;
+      }),
+    );
+  }
+
+  function legFareLine(l: InitiatedJourney["legs"][number]): string {
+    const bookable = l.bookingAllowed && !!l.legExtraInfo?.contents.categories?.length;
+    return `  ${l.travelMode}: ${bookable ? inr(l.estimatedMaxFare) : "no ticket needed"}`;
+  }
+
+  async function bookJourney(journeyId: string, btn: HTMLButtonElement) {
+    btn.disabled = true;
+    try {
+      journeyStatusEl.textContent = "Pricing journey...";
+      const j = await client.initiateJourney(journeyId);
+      logBooking("initiate", j);
+      const bookable = j.legs.some((l) => l.bookingAllowed && l.legExtraInfo?.contents.categories?.length);
+      if (!bookable) {
+        journeyStatusEl.textContent = "Nothing in that journey can be booked as a ticket.";
+        return;
+      }
+      journeyStatusEl.textContent = "";
+      const total = j.estimatedMinFare.amount === j.estimatedMaxFare.amount ? inr(j.estimatedMaxFare) : `${inr(j.estimatedMinFare)}–${j.estimatedMaxFare.amount}`;
+      if (!confirm(`Book this journey (1 adult)?\n\n${j.legs.map(legFareLine).join("\n")}\n\nTotal ${total}\n\nYou'll then be sent to the payment page.`)) return;
+
+      // Opened here, as close to the click as possible, so popup blockers
+      // are less likely to stop it; a visible link is the fallback below.
+      const payTab = window.open("about:blank", "_blank");
+      let confirmed;
+      try {
+        confirmed = await client.confirmJourney(j);
+      } catch (err) {
+        payTab?.close();
+        throw err;
+      }
+      logBooking("journey-confirm", confirmed);
+      const payUrl = confirmed.orderSdkPayload?.payment_links.web;
+      if (!payUrl) {
+        payTab?.close();
+        journeyStatusEl.textContent = "Booked, but no payment link was returned — check the Chennai One app.";
+        return;
+      }
+      if (payTab) {
+        payTab.location.href = payUrl;
+        journeyStatusEl.textContent = "Payment page opened in a new tab.";
+      } else {
+        const a = document.createElement("a");
+        a.href = payUrl;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "Open payment page";
+        journeyStatusEl.replaceChildren(a);
+      }
+      watchJourney(journeyId, Date.now());
+    } catch (err) {
+      logBooking("journey-error", { message: err instanceof Error ? err.message : String(err) });
+      if (!handleIfAuthError(err)) journeyStatusEl.textContent = `Booking failed: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // Poll the payment until its status leaves PENDING (or ~10 min pass), then
+  // fetch the booking itself. Only PENDING has been observed, so any other
+  // status is shown as-is rather than interpreted.
+  function watchJourney(journeyId: string, startedAt: number) {
+    if (journeyPollHandle) clearTimeout(journeyPollHandle);
+    const tick = async () => {
+      try {
+        const st = await client.journeyPaymentStatus(journeyId);
+        logBooking("journey-status", st);
+        if (st.paymentOrder.status === "PENDING") {
+          if (Date.now() - startedAt > 10 * 60_000) {
+            journeyStatusEl.textContent = "Still awaiting payment — stopped checking.";
+            return;
+          }
+          journeyPollHandle = setTimeout(tick, 5000);
+          return;
+        }
+        const info = (await client.bookingInfo(journeyId)) as unknown as InitiatedJourney;
+        logBooking("journey-info", info);
+        journeyStatusEl.textContent = `Payment ${st.paymentOrder.status}. Journey ${info.journeyStatus}: ${info.legs.map((l) => `${l.travelMode} ${typeof l.bookingStatus.contents === "string" ? l.bookingStatus.contents : l.bookingStatus.tag}`).join(", ")}.`;
+        void refreshMyTickets();
+      } catch (err) {
+        if (handleIfAuthError(err)) return;
+        const message = err instanceof Error ? err.message : String(err);
+        journeyStatusEl.textContent = `Status check failed: ${message}`;
+        const retry = parseRetryAfterSeconds(message);
+        if (retry) journeyPollHandle = setTimeout(tick, retry * 1000 + 1000);
+      }
+    };
+    tick();
+  }
 
   // --- ticket purchase (single bus ticket on the loaded route) -----------
   // Buying is two deliberate steps: "Get fare" is read-only; "Buy and pay"
@@ -795,6 +919,7 @@ async function startMap() {
 
     routeOverlay.clear();
     routeLegend.innerHTML = "";
+      journeyList.replaceChildren();
     allStops.setVisible(false);
     stops.setStops(route.stops);
     map.setView([route.startPoint.lat, route.startPoint.lon]);

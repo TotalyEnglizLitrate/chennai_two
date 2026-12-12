@@ -278,6 +278,68 @@ export interface FrfsBooking {
   } | null;
 }
 
+// --- multi-leg journey booking (POST /multimodal/{journeyId}/initiate|confirm) ---
+// Flow (from captured traffic): multimodalSearch -> pick a journey ->
+// initiateJourney (empty body; returns per-leg fares and fare categories) ->
+// confirmJourney (one entry per leg; ONE payment order for the whole trip)
+// -> pay on the hosted page -> poll journeyPaymentStatus. Only PENDING was
+// ever captured, so the paid status values are unconfirmed.
+
+export interface InitiatedLeg {
+  order: number;
+  travelMode: string; // "Walk" | "Metro" | "Bus" | ...
+  bookingStatus: { tag: string; contents: unknown }; // e.g. {tag:"Initial",contents:"BOOKING_PENDING"}
+  /** False for Walk legs. */
+  bookingAllowed: boolean;
+  skipBooking: boolean;
+  estimatedMinFare: Money | null;
+  estimatedMaxFare: Money | null;
+  legExtraInfo: { contents: { categories?: FrfsQuoteCategory[] } } | null;
+}
+
+export interface InitiatedJourney {
+  journeyId: string;
+  /** Seen: "INITIATED". */
+  journeyStatus: string;
+  estimatedMinFare: Money;
+  estimatedMaxFare: Money;
+  legs: InitiatedLeg[];
+}
+
+export interface JourneyConfirmRequest {
+  journeyConfirmReqElements: {
+    journeyLegOrder: number;
+    skipBooking: boolean;
+    categorySelectionReq: { quoteCategoryId: string; quantity: number }[];
+  }[];
+  enableOffer: boolean;
+}
+
+export interface JourneyPaymentOrder {
+  order_id: string;
+  status?: string;
+  payment_links: {
+    web: string | null;
+    mobile: string | null;
+    deep_link: string | null;
+    iframe: string | null;
+  };
+}
+
+export interface JourneyConfirmResponse {
+  /** Hosted payment page lives in .payment_links.web. Null when nothing is payable. */
+  orderSdkPayload: JourneyPaymentOrder | null;
+  gatewayReferenceId: string | null;
+  orderCreationReq: unknown;
+}
+
+export interface JourneyPaymentStatus {
+  journeyId: string;
+  gatewayReferenceId: string | null;
+  /** Seen: "PENDING". Paid values unconfirmed. */
+  paymentOrder: { status: string; sdkPayload: unknown };
+}
+
 // --- viewing booked tickets (GET /rideBooking/listV2) ----------------------
 // A single bus ticket is a one-leg "journey" (isSingleMode) whose leg has
 // bookingStatus {tag: "FRFSTicket", contents: "ACTIVE"}. After activation

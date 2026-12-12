@@ -7,7 +7,11 @@ import type {
   FrfsQuote,
   FrfsSearchRequest,
   FrfsSearchResponse,
+  InitiatedJourney,
+  JourneyConfirmRequest,
+  JourneyConfirmResponse,
   JourneyInfo,
+  JourneyPaymentStatus,
   JourneyListResponse,
   LatLon,
   MultimodalSearchAddress,
@@ -337,6 +341,45 @@ export class ChennaiOneClient {
       "GET",
       `/rideBooking/listV2?limit=${limit}&isPaymentSuccess=true&bookingRequestType=%22JourneyRequest%22&`,
     );
+  }
+
+  // --- multi-leg journey booking (Walk/Metro/Bus... in one purchase) -------
+  //
+  // Money is involved: confirmJourney creates a real payment order for every
+  // bookable leg at once. The user pays on the hosted page in
+  // orderSdkPayload.payment_links.web; nothing here skips or fakes payment.
+
+  /**
+   * Prices a journey from multimodalSearch's `journeys[]` (no body, as the
+   * app sends it). Safe to call repeatedly; it books nothing, but the
+   * returned legs carry the fare categories confirmJourney needs.
+   */
+  initiateJourney(journeyId: string): Promise<InitiatedJourney> {
+    return this.request("POST", `/multimodal/${journeyId}/initiate?`, {});
+  }
+
+  /**
+   * Books every bookable leg of an initiated journey (1 adult each) and
+   * creates the single payment order. Walk legs get no selection.
+   */
+  confirmJourney(journey: InitiatedJourney): Promise<JourneyConfirmResponse> {
+    const body: JourneyConfirmRequest = {
+      journeyConfirmReqElements: journey.legs.map((leg) => {
+        const category = leg.legExtraInfo?.contents.categories?.[0];
+        return {
+          journeyLegOrder: leg.order,
+          skipBooking: false,
+          categorySelectionReq:
+            leg.bookingAllowed && category ? [{ quoteCategoryId: category.categoryId, quantity: 1 }] : [],
+        };
+      }),
+      enableOffer: true,
+    };
+    return this.request("POST", `/multimodal/${journey.journeyId}/confirm?`, body);
+  }
+
+  journeyPaymentStatus(journeyId: string): Promise<JourneyPaymentStatus> {
+    return this.request("GET", `/multimodal/${journeyId}/booking/paymentStatus?`);
   }
 
   // --- ticket activation ("Bus OTP" == the vehicle's own plate number) -
