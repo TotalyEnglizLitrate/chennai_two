@@ -2,85 +2,180 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Chennai One — web (preliminary)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Chennai Two — a no nonsense, fast as f*ck Chennai One client</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="login">
-      <h1>Chennai One (web)</h1>
-      <p class="hint">Preliminary speed-test client. Same backend as the app.</p>
-      <form id="phone-form">
-        <input id="phone" type="tel" placeholder="Mobile number" autocomplete="tel" required />
-        <button type="submit">Send OTP</button>
-      </form>
-      <form id="otp-form" hidden>
-        <input id="otp" type="text" inputmode="numeric" placeholder="OTP" required />
-        <button type="submit">Verify</button>
-      </form>
-      <p id="login-status" class="error"></p>
-    </div>
+    <header id="topbar">
+      <a class="brand" href="/" aria-label="Chennai Two — home">
+        <svg class="brand-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M4 16c0 .9.4 1.7 1 2.2V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.8c.6-.5 1-1.3 1-2.2V6c0-3.5-3.6-4-8-4S4 2.5 4 6v10Zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3ZM6 11V6h12v5H6Z"
+          />
+        </svg>
+        <span class="brand-name">Chennai Two</span>
+        <span class="brand-tag">a no nonsense, fast as f*ck Chennai One client</span>
+      </a>
+      <div id="account">
+        <button id="login-open" class="primary" type="button">Log in</button>
+        <div id="account-signed-in" hidden>
+          <span class="account-badge"><span class="dot" aria-hidden="true"></span>Signed in</span>
+          <button id="logout" type="button">Log out</button>
+        </div>
+      </div>
+    </header>
 
+    <!-- Shown while logged out -->
+    <main id="login">
+      <div class="hero">
+        <h1>Chennai Two</h1>
+        <p class="tagline">A no nonsense, fast as f*ck Chennai One client.</p>
+        <p>
+          Find which buses connect two places, watch them move on the map, and buy and activate your
+          tickets — with your existing Chennai One account.
+        </p>
+        <button id="login-open-hero" class="primary big" type="button">Log in to start</button>
+        <ul class="features">
+          <li>Live bus positions on any route</li>
+          <li>Search by stop name, or drop two pins on the map</li>
+          <li>Single tickets and multi-bus journeys</li>
+        </ul>
+        <p class="hint">
+          This is an unofficial client for the same service as the Chennai One app. Booking charges real money
+          to your account.
+        </p>
+      </div>
+    </main>
+
+    <!-- Shown once logged in -->
     <div id="app" hidden>
       <div id="map"></div>
-      <div id="panel">
-        <label>
-          Bus number or route code
-          <input id="route-code" type="text" placeholder="e.g. 7H, or 205" />
-        </label>
-        <button id="load-route">Show route + live buses</button>
-        <label id="route-variant-label" hidden>
-          Direction / branch
-          <select id="route-variant"></select>
-        </label>
-        <hr />
-        <h3>Find routes between two stops</h3>
-        <label>
-          From
-          <input id="origin-stop" type="text" placeholder="Start typing a stop name" autocomplete="off" />
-          <div id="origin-suggestions" class="suggestions" hidden></div>
-        </label>
-        <label>
-          To
-          <input id="destination-stop" type="text" placeholder="Start typing a stop name" autocomplete="off" />
-          <div id="destination-suggestions" class="suggestions" hidden></div>
-        </label>
-        <button id="find-routes">Find routes</button>
-        <hr />
-        <h3>Find routes between two map pins</h3>
-        <div class="pin-buttons">
-          <button id="pick-start" type="button">Set start (A)</button>
-          <button id="pick-end" type="button">Set end (B)</button>
-          <button id="clear-pins" type="button">Clear</button>
+      <aside id="panel">
+        <div class="panel-head">
+          <button id="sheet-handle" class="sheet-handle" type="button" aria-expanded="true" aria-label="Show or hide the panel">
+            <span class="grip" aria-hidden="true"></span>
+            <span class="sheet-title">Find, book &amp; tickets</span>
+          </button>
+
+          <div class="tabs" role="tablist" aria-label="Sections">
+            <button id="tab-plan" class="tab" role="tab" aria-selected="true" aria-controls="view-plan" type="button">Plan &amp; book</button>
+            <button id="tab-tickets" class="tab" role="tab" aria-selected="false" aria-controls="view-tickets" type="button">
+              My tickets <span id="tickets-badge" class="badge" hidden></span>
+            </button>
+          </div>
         </div>
-        <p class="hint">Click a button, then click the map. Drag a pin to adjust.</p>
-        <button id="find-pin-routes" disabled>Find routes between pins</button>
-        <div id="route-legend"></div>
-        <div id="journey-list"></div>
-        <p id="journey-status" class="hint"></p>
-        <div id="ticket-section" hidden>
-          <hr />
-          <h3>Buy a ticket <span id="ticket-route"></span></h3>
-          <label>Board at <select id="ticket-from"></select></label>
+        <div id="view-plan" role="tabpanel" aria-labelledby="tab-plan">
+        <section class="card">
+          <h2>Track a bus</h2>
+          <label>
+            Bus number or route code
+            <input id="route-code" type="text" placeholder="e.g. 19, 7H or 515" autocomplete="off" />
+          </label>
+          <button id="load-route" class="primary" type="button">Show route &amp; live buses</button>
+          <label id="route-variant-label" hidden>
+            Direction
+            <select id="route-variant"></select>
+          </label>
+        </section>
+
+        <section class="card">
+          <h2>Find buses between two stops</h2>
+          <label>
+            From
+            <input id="origin-stop" type="text" placeholder="Type a stop name" autocomplete="off" />
+            <div id="origin-suggestions" class="suggestions" hidden></div>
+          </label>
+          <label>
+            To
+            <input id="destination-stop" type="text" placeholder="Type a stop name" autocomplete="off" />
+            <div id="destination-suggestions" class="suggestions" hidden></div>
+          </label>
+          <p class="hint">Tip: you can also click stops on the map (first click is From, second is To).</p>
+          <button id="find-routes" class="primary" type="button">Find buses</button>
+        </section>
+
+        <section class="card">
+          <h2>Find buses between two map points</h2>
+          <div class="pin-buttons">
+            <button id="pick-start" type="button">Pick start (A)</button>
+            <button id="pick-end" type="button">Pick end (B)</button>
+            <button id="clear-pins" type="button">Clear all</button>
+          </div>
+          <p class="hint">Press a button, then click the map. Drag a pin to adjust it.</p>
+          <button id="find-pin-routes" class="primary" type="button" disabled>Find buses</button>
+        </section>
+
+        <section class="card results">
+          <h2>Results</h2>
+          <div id="route-legend"></div>
+          <div id="journey-list"></div>
+          <p id="journey-status" class="hint"></p>
+        </section>
+
+        <section id="ticket-section" class="card" hidden>
+          <h2>Buy a ticket <span id="ticket-route"></span></h2>
+          <label>Get on at <select id="ticket-from"></select></label>
           <label>Get off at <select id="ticket-to"></select></label>
-          <label>Bus type <select id="ticket-tier"></select></label>
-          <label>Tickets <input id="ticket-qty" type="number" min="1" max="6" value="1" /></label>
-          <button id="ticket-fare" type="button">Get fare</button>
+          <div class="row">
+            <label>Bus type <select id="ticket-tier"></select></label>
+            <label>Tickets <input id="ticket-qty" type="number" min="1" max="6" value="1" /></label>
+          </div>
+          <button id="ticket-fare" type="button">Check fare</button>
           <div id="ticket-quote" hidden>
-            <p id="ticket-price"></p>
-            <button id="ticket-buy" type="button">Buy and pay</button>
+            <p id="ticket-price" class="price"></p>
+            <button id="ticket-buy" class="primary" type="button">Pay and book</button>
           </div>
           <p id="ticket-status" class="hint"></p>
           <div id="ticket-list"></div>
+        </section>
+
         </div>
-        <hr />
-        <h3>My tickets</h3>
-        <button id="my-tickets-refresh" type="button">Show my tickets</button>
-        <div id="my-tickets"></div>
-        <button id="logout" type="button">Log out</button>
-        <div id="status"></div>
-      </div>
+
+        <div id="view-tickets" role="tabpanel" aria-labelledby="tab-tickets" hidden>
+          <div class="tickets-head">
+            <h2>My tickets</h2>
+            <button id="my-tickets-refresh" type="button">Refresh</button>
+          </div>
+          <h3 class="group-title">Active <span id="tickets-active-count"></span></h3>
+          <div id="tickets-active"></div>
+          <details id="tickets-inactive-wrap" class="past" hidden>
+            <summary>Past &amp; expired <span id="tickets-inactive-count"></span></summary>
+            <div id="tickets-inactive"></div>
+          </details>
+        </div>
+
+        <div id="status" role="status" aria-live="polite"></div>
+      </aside>
     </div>
+
+    <dialog id="login-dialog" aria-labelledby="login-title">
+      <div class="dialog-head">
+        <h2 id="login-title">Log in</h2>
+        <button id="login-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p class="hint">Use the mobile number of your Chennai One account. We'll text you a one-time code.</p>
+      <form id="phone-form">
+        <label>
+          Mobile number
+          <span class="phone-field">
+            <span class="prefix">+91</span>
+            <input id="phone" type="tel" inputmode="numeric" placeholder="10-digit number" autocomplete="tel-national" required />
+          </span>
+        </label>
+        <button id="phone-submit" class="primary" type="submit">Send code</button>
+      </form>
+      <form id="otp-form" hidden>
+        <label>
+          Enter the code we sent you
+          <input id="otp" type="text" inputmode="numeric" placeholder="Code" autocomplete="one-time-code" required />
+        </label>
+        <button id="otp-submit" class="primary" type="submit">Verify and log in</button>
+        <button id="otp-back" class="link" type="button">Use a different number</button>
+      </form>
+      <p id="login-status" class="error" role="alert"></p>
+    </dialog>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

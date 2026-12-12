@@ -43,13 +43,20 @@ const client = new ChennaiOneClient({
   },
 });
 
-const loginEl = document.getElementById("login")!;
+const loginEl = document.getElementById("login")!; // the signed-out welcome screen
 const appEl = document.getElementById("app")!;
 const statusEl = document.getElementById("status")!;
 const loginStatusEl = document.getElementById("login-status")!;
 
+const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement;
+const loginOpenBtn = document.getElementById("login-open")!;
+const accountSignedInEl = document.getElementById("account-signed-in")!;
 const phoneForm = document.getElementById("phone-form") as HTMLFormElement;
 const otpForm = document.getElementById("otp-form") as HTMLFormElement;
+const phoneInput = document.getElementById("phone") as HTMLInputElement;
+const otpInput = document.getElementById("otp") as HTMLInputElement;
+const phoneSubmit = document.getElementById("phone-submit") as HTMLButtonElement;
+const otpSubmit = document.getElementById("otp-submit") as HTMLButtonElement;
 let authId: string | undefined;
 
 // The backend requires a "deviceToken" on verify — a per-install UUID, not a
@@ -64,10 +71,84 @@ function getDeviceToken(): string {
   return token;
 }
 
+/** One place that flips the whole page between logged-out and logged-in. */
+function setSignedIn(signedIn: boolean) {
+  loginEl.hidden = signedIn;
+  appEl.hidden = !signedIn;
+  loginOpenBtn.hidden = signedIn;
+  accountSignedInEl.hidden = !signedIn;
+  if (signedIn && loginDialog.open) loginDialog.close();
+}
+
+function setLoginMessage(text: string, kind: "error" | "info" = "error") {
+  loginStatusEl.textContent = text;
+  loginStatusEl.classList.toggle("info", kind === "info");
+}
+
 function showLoginError(err: unknown) {
   // eslint-disable-next-line no-console
   console.error(err);
-  loginStatusEl.textContent = err instanceof Error ? err.message : String(err);
+  setLoginMessage(err instanceof Error ? err.message : String(err));
+}
+
+function showLoginStep(step: "phone" | "otp") {
+  phoneForm.hidden = step !== "phone";
+  otpForm.hidden = step !== "otp";
+}
+
+function openLogin() {
+  if (loginDialog.open) return;
+  setLoginMessage("");
+  // If a code was already sent, go straight to entering it — asking for a
+  // new one would hit the (rate-limited) /auth endpoint again.
+  showLoginStep(authId ? "otp" : "phone");
+  renderPhoneButton();
+  loginDialog.showModal();
+  (authId ? otpInput : phoneInput).focus();
+}
+
+// --- /auth rate limit ------------------------------------------------------
+// The backend throttles /auth with escalating waits (minutes, then hours on
+// repeat). So: never retry on our own, ignore double-clicks while a request
+// is in flight, and remember a cooldown across reloads so reloading the page
+// can't be used to hammer it.
+const AUTH_COOLDOWN_KEY = "chennai-one-web-auth-cooldown-until";
+let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+let sendingCode = false;
+
+function authCooldownSeconds(): number {
+  const until = Number(localStorage.getItem(AUTH_COOLDOWN_KEY) ?? 0);
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
+function startAuthCooldown(seconds: number) {
+  localStorage.setItem(AUTH_COOLDOWN_KEY, String(Date.now() + seconds * 1000));
+  renderPhoneButton();
+}
+
+function formatWait(totalSeconds: number): string {
+  if (totalSeconds >= 3600) return `${Math.ceil(totalSeconds / 3600)} hour(s)`;
+  const m = Math.floor(totalSeconds / 60);
+  const sec = String(totalSeconds % 60).padStart(2, "0");
+  return `${m}:${sec}`;
+}
+
+function renderPhoneButton() {
+  if (cooldownTimer) clearTimeout(cooldownTimer);
+  const left = authCooldownSeconds();
+  if (sendingCode) {
+    phoneSubmit.disabled = true;
+    phoneSubmit.textContent = "Sending…";
+  } else if (left > 0) {
+    phoneSubmit.disabled = true;
+    phoneSubmit.textContent = `Try again in ${formatWait(left)}`;
+    setLoginMessage("Too many code requests. Please wait before asking for another code.", "info");
+    cooldownTimer = setTimeout(renderPhoneButton, 1000);
+  } else {
+    phoneSubmit.disabled = false;
+    phoneSubmit.textContent = "Send code";
+    if (loginStatusEl.classList.contains("info")) setLoginMessage("");
+  }
 }
 
 // Cache the auth token so a page reload doesn't need a fresh OTP — the
@@ -84,54 +165,88 @@ function clearCachedToken() {
 }
 
 // A cached token can be stale (expired, or invalidated by logging in
-// elsewhere) — when a call 401s, drop it and bounce back to a fresh login
-// instead of leaving the app stuck showing stale state.
+// elsewhere) — when a call 401s, drop it and show the login popup instead of
+// leaving the app stuck showing stale state.
 function handleIfAuthError(err: unknown): boolean {
   if (err instanceof ApiError && err.status === 401) {
     clearCachedToken();
-    appEl.hidden = true;
-    loginEl.hidden = false;
-    showLoginError(err);
+    authId = undefined;
+    setSignedIn(false);
+    openLogin();
+    setLoginMessage("Your session has ended. Please log in again.", "info");
     return true;
   }
   return false;
 }
 
+loginOpenBtn.addEventListener("click", openLogin);
+document.getElementById("login-open-hero")!.addEventListener("click", openLogin);
+document.getElementById("login-close")!.addEventListener("click", () => loginDialog.close());
+document.getElementById("otp-back")!.addEventListener("click", () => {
+  setLoginMessage("");
+  showLoginStep("phone");
+  renderPhoneButton();
+  phoneInput.focus();
+});
+
 phoneForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  loginStatusEl.textContent = "";
+  if (sendingCode || authCooldownSeconds() > 0) return;
+  setLoginMessage("");
+  // Accept "98765 43210", "+91 98765 43210" etc.; the backend wants 10 digits.
+  const digits = phoneInput.value.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+  if (digits.length !== 10) {
+    setLoginMessage("Enter your 10-digit mobile number.");
+    return;
+  }
+  sendingCode = true;
+  renderPhoneButton();
   try {
-    const mobileNumber = (document.getElementById("phone") as HTMLInputElement).value;
     const info = await client.auth({
-      mobileNumber,
+      mobileNumber: digits,
       mobileCountryCode: "+91",
       merchantId: "ANNA_APP",
     });
     authId = info.authId;
-    phoneForm.hidden = true;
-    otpForm.hidden = false;
+    showLoginStep("otp");
+    otpInput.focus();
   } catch (err) {
-    showLoginError(err);
+    const wait = err instanceof Error ? parseRetryAfterSeconds(err.message) : null;
+    if (wait || (err instanceof ApiError && err.status === 429)) {
+      startAuthCooldown(wait ?? 600);
+    } else {
+      showLoginError(err);
+    }
+  } finally {
+    sendingCode = false;
+    renderPhoneButton();
   }
 });
 
 otpForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  loginStatusEl.textContent = "";
-  if (!authId) return;
+  if (!authId || otpSubmit.disabled) return;
+  setLoginMessage("");
+  otpSubmit.disabled = true;
+  otpSubmit.textContent = "Checking…";
   try {
-    const otp = (document.getElementById("otp") as HTMLInputElement).value;
     const result = await client.verifyOtp(authId, {
-      otp,
+      otp: otpInput.value.trim(),
       deviceToken: getDeviceToken(),
       commsConsent: false,
     });
     cacheToken(result.token);
-    loginEl.hidden = true;
-    appEl.hidden = false;
+    authId = undefined;
+    otpInput.value = "";
+    phoneInput.value = "";
+    showLoginStep("phone");
+    setSignedIn(true);
     await startMap();
   } catch (err) {
     showLoginError(err);
+  } finally {
+    otpSubmit.disabled = false;
+    otpSubmit.textContent = "Verify and log in";
   }
 });
 
@@ -146,17 +261,82 @@ document.getElementById("logout")!.addEventListener("click", async () => {
   location.reload();
 });
 
-// Skip the login form entirely if we already have a cached token.
+// Skip the login popup entirely if we already have a cached token.
 {
   const cached = localStorage.getItem(TOKEN_KEY);
   if (cached) {
     client.setToken(cached);
-    loginEl.hidden = true;
-    appEl.hidden = false;
+    setSignedIn(true);
     startMap().catch((err) => {
-      if (!handleIfAuthError(err)) showLoginError(err);
+      if (!handleIfAuthError(err)) statusEl.textContent = `Couldn't load the map: ${err instanceof Error ? err.message : String(err)}`;
     });
   }
+}
+
+// --- mobile bottom sheet --------------------------------------------------
+// On phones the panel is a sheet over a full-screen map with three heights.
+// (On desktop these classes do nothing — the CSS only applies them in the
+// narrow-screen media query.)
+type SheetState = "peek" | "half" | "full";
+const SHEET_ORDER: SheetState[] = ["peek", "half", "full"];
+const panelEl = document.getElementById("panel")!;
+const sheetHandle = document.getElementById("sheet-handle") as HTMLButtonElement;
+let sheetState: SheetState = "half";
+let swipeHandled = false;
+
+function setSheet(state: SheetState) {
+  sheetState = state;
+  panelEl.classList.remove("sheet-peek", "sheet-half", "sheet-full");
+  panelEl.classList.add(`sheet-${state}`);
+  sheetHandle.setAttribute("aria-expanded", String(state !== "peek"));
+}
+setSheet("half");
+
+const stepSheet = (dir: 1 | -1) => {
+  const i = SHEET_ORDER.indexOf(sheetState) + dir;
+  setSheet(SHEET_ORDER[Math.min(SHEET_ORDER.length - 1, Math.max(0, i))]);
+};
+
+{
+  let startY = 0;
+  sheetHandle.addEventListener("pointerdown", (e) => {
+    startY = e.clientY;
+    swipeHandled = false;
+    sheetHandle.setPointerCapture(e.pointerId);
+  });
+  sheetHandle.addEventListener("pointerup", (e) => {
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 30) {
+      swipeHandled = true; // the click that follows is the end of this swipe, not a tap
+      stepSheet(dy < 0 ? 1 : -1);
+    }
+  });
+  // A plain tap (or Enter/Space) cycles peek -> half -> full -> peek.
+  sheetHandle.addEventListener("click", () => {
+    if (swipeHandled) {
+      swipeHandled = false;
+      return;
+    }
+    setSheet(SHEET_ORDER[(SHEET_ORDER.indexOf(sheetState) + 1) % SHEET_ORDER.length]);
+  });
+}
+
+// When an action needs the map (placing a pin), tuck the sheet away and
+// bring it back afterwards; searching reveals the results.
+let sheetAutoCollapsed = false;
+function collapseForMapTap() {
+  if (sheetState === "peek") return;
+  sheetAutoCollapsed = true;
+  setSheet("peek");
+}
+function restoreAfterMapTap() {
+  if (!sheetAutoCollapsed) return;
+  sheetAutoCollapsed = false;
+  setSheet("half");
+}
+function revealResults() {
+  sheetAutoCollapsed = false;
+  if (sheetState === "peek") setSheet("half");
 }
 
 let pollHandle: ReturnType<typeof setTimeout> | undefined;
@@ -318,8 +498,8 @@ async function startMap() {
             showTicketSection(r, pair && fromSeq !== undefined && toSeq !== undefined ? pair : undefined);
             ticketEl.scrollIntoView({ block: "nearest" });
             ticketStatusEl.textContent = pair
-              ? `Booking ${r.shortName}: check the stops, then press Get fare.`
-              : `Booking ${r.shortName}: pick your boarding and destination stops, then press Get fare.`;
+              ? `Booking ${r.shortName}: check the stops, then press Check fare.`
+              : `Booking ${r.shortName}: choose where you get on and off, then press Check fare.`;
           });
         }
         item.append(book);
@@ -370,19 +550,19 @@ async function startMap() {
       destinationInput.value = "";
       stopSelection.clear();
       stopSelection.set("origin", stop);
-      statusEl.textContent = `From: ${stop.nm}. Click another stop for the destination.`;
+      statusEl.textContent = `From: ${stop.nm}. Now click the stop you want to go to.`;
     } else {
       destinationStopCode = stop.cd;
       destinationInput.value = stop.nm;
       stopSelection.set("destination", stop);
-      statusEl.textContent = `To: ${stop.nm}. Press "Find routes".`;
+      statusEl.textContent = `To: ${stop.nm}. Press "Find buses".`;
     }
   }
 
   document.getElementById("find-routes")!.addEventListener("click", () =>
     withGeneration(async (myGeneration) => {
       if (!originStopCode || !destinationStopCode) {
-        statusEl.textContent = "Pick both a from-stop and a to-stop from the suggestions first.";
+        statusEl.textContent = "Choose a start stop and a destination stop from the suggestions first.";
         return;
       }
       // This is a different mode than single-route tracking — drop its
@@ -398,7 +578,7 @@ async function startMap() {
       allStops.setVisible(false);
       hideTicketSection();
 
-      statusEl.textContent = "Searching for routes...";
+      statusEl.textContent = "Looking for buses...";
       const result = await client.routesBetweenStops(originStopCode, destinationStopCode);
       if (myGeneration !== currentGeneration) return;
 
@@ -440,9 +620,16 @@ async function startMap() {
   const findPinBtn = document.getElementById("find-pin-routes") as HTMLButtonElement;
   const pins = new PinLayer(map, () => {
     findPinBtn.disabled = !(pins.get("start") && pins.get("end"));
+    restoreAfterMapTap();
   });
-  document.getElementById("pick-start")!.addEventListener("click", () => pins.arm("start"));
-  document.getElementById("pick-end")!.addEventListener("click", () => pins.arm("end"));
+  document.getElementById("pick-start")!.addEventListener("click", () => {
+    pins.arm("start");
+    collapseForMapTap();
+  });
+  document.getElementById("pick-end")!.addEventListener("click", () => {
+    pins.arm("end");
+    collapseForMapTap();
+  });
   document.getElementById("clear-pins")!.addEventListener("click", () => {
     // Full reset back to the idle view (all stops, nothing searched).
     currentGeneration++; // invalidate any in-flight search/poll
@@ -464,6 +651,11 @@ async function startMap() {
     allStops.setVisible(true);
   });
 
+  // Searching on a phone: make sure the sheet is open to show the results.
+  for (const id of ["load-route", "find-routes", "find-pin-routes"]) {
+    document.getElementById(id)!.addEventListener("click", revealResults);
+  }
+
   findPinBtn.addEventListener("click", () =>
     withGeneration(async (myGeneration) => {
       const start = pins.get("start");
@@ -479,7 +671,7 @@ async function startMap() {
       allStops.setVisible(false);
       hideTicketSection();
 
-      statusEl.textContent = "Searching routes between pins...";
+      statusEl.textContent = "Looking for buses between your two points...";
       const result = await client.routesBetweenPins(start, end);
       if (myGeneration !== currentGeneration) return;
       renderJourneys(result.journeys);
@@ -516,6 +708,7 @@ async function startMap() {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.textContent = "Book journey";
+        btn.className = "primary";
         btn.addEventListener("click", () => bookJourney(j.journeyId, btn));
         card.append(text, btn);
         return card;
@@ -610,12 +803,12 @@ async function startMap() {
 
         if (isTicketed(info)) {
           journeyStatusEl.textContent = `Booked and paid. Journey ${info.journeyStatus}: ${legStateText(info)}. Find it under My tickets.`;
-          void refreshMyTickets();
+          openTicketsTab();
           return;
         }
         if (st.paymentOrder.status !== "PENDING") {
           journeyStatusEl.textContent = `Payment ${st.paymentOrder.status}; journey ${info.journeyStatus}: ${legStateText(info)}.`;
-          void refreshMyTickets();
+          openTicketsTab();
           return;
         }
         if (Date.now() - startedAt > 10 * 60_000) {
@@ -735,11 +928,11 @@ async function startMap() {
       }
       currentQuote = quote;
       priceEl.textContent = `${quote.serviceTierName}: ${quote.quantity} × ${quote.categories[0]?.categoryName ?? "ticket"} = ₹${quote.price}`;
-      buyBtn.textContent = `Buy and pay ₹${quote.price}`;
+      buyBtn.textContent = `Pay ₹${quote.price} and book`;
       quoteEl.hidden = false;
       ticketStatusEl.textContent = "";
     } catch (err) {
-      if (!handleIfAuthError(err)) ticketStatusEl.textContent = `Fare lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+      if (!handleIfAuthError(err)) ticketStatusEl.textContent = `Couldn't check the fare: ${err instanceof Error ? err.message : String(err)}`;
     }
   });
 
@@ -802,7 +995,41 @@ async function startMap() {
   // undone, so it's an explicit, confirmed action. QR payloads are never
   // rendered as text or logged.
 
-  const myTicketsEl = document.getElementById("my-tickets")!;
+  const ticketsActiveEl = document.getElementById("tickets-active")!;
+  const ticketsInactiveEl = document.getElementById("tickets-inactive")!;
+  const inactiveWrapEl = document.getElementById("tickets-inactive-wrap") as HTMLDetailsElement;
+  const viewPlan = document.getElementById("view-plan")!;
+  const viewTickets = document.getElementById("view-tickets")!;
+  const tabPlan = document.getElementById("tab-plan")!;
+  const tabTickets = document.getElementById("tab-tickets")!;
+  const ticketsBadge = document.getElementById("tickets-badge")!;
+  let lastTicketsRefresh = 0;
+
+  function showTab(tab: "plan" | "tickets") {
+    const tickets = tab === "tickets";
+    viewPlan.hidden = tickets;
+    viewTickets.hidden = !tickets;
+    tabPlan.setAttribute("aria-selected", String(!tickets));
+    tabTickets.setAttribute("aria-selected", String(tickets));
+    panelEl.scrollTop = 0;
+    // Refresh when opening unless it was loaded in the last 30s.
+    if (tickets && Date.now() - lastTicketsRefresh > 30_000) void refreshMyTickets();
+  }
+  /** Jump to My tickets and force a fresh load (used right after a purchase). */
+  function openTicketsTab() {
+    lastTicketsRefresh = 0;
+    revealResults(); // lift the phone sheet out of "peek"
+    showTab("tickets");
+  }
+  tabPlan.addEventListener("click", () => {
+    revealResults();
+    showTab("plan");
+  });
+  tabTickets.addEventListener("click", () => {
+    revealResults();
+    showTab("tickets");
+  });
+
 
   // One block per bus leg: a multi-leg journey has a separate ticket (and a
   // separate activation) for each bus. `legOrder` is the leg's own order.
@@ -810,7 +1037,17 @@ async function startMap() {
     const info = leg.legExtraInfo?.contents;
     if (leg.travelMode !== "Bus" || !info?.routeCode) return null;
     const state = typeof leg.bookingStatus.contents === "string" ? leg.bookingStatus.contents : "";
-    const active = leg.bookingStatus.tag === "FRFSTicket" && state === "ACTIVE" && !expired;
+    // A leg is usable only while its own validity window is open, even if
+    // the journey as a whole still is (e.g. the first bus of two has lapsed).
+    const legExpired = expired || new Date(leg.validTill).getTime() <= Date.now();
+    const active = leg.bookingStatus.tag === "FRFSTicket" && state === "ACTIVE" && !legExpired;
+    const stateLabel = active
+      ? "Not activated yet"
+      : legExpired
+        ? "Expired"
+        : leg.bookingStatus.tag === "Feedback"
+          ? "Activated"
+          : state.toLowerCase().replace("_", " ");
 
     const block = document.createElement("div");
     block.className = "ticket-leg";
@@ -822,8 +1059,8 @@ async function startMap() {
     if (!journey.isSingleMode) line(`Leg ${leg.order}`);
     line(info.routeName);
     line(`${info.originStop.name} → ${info.destinationStop.name}`);
-    line(`${info.ticketNo.join(", ")} — ${active ? "not yet activated" : expired ? "expired" : state.toLowerCase().replace("_", " ")}`);
-    line(`Valid till ${new Date(leg.validTill).toLocaleString()}`);
+    line(`${info.ticketNo.join(", ")} — ${stateLabel}`);
+    line(`${legExpired ? "Expired" : "Valid till"} ${new Date(leg.validTill).toLocaleString()}`);
     if (!active) return block;
 
     const input = document.createElement("input");
@@ -831,6 +1068,7 @@ async function startMap() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "Activate";
+    btn.className = "primary";
     const result = document.createElement("div");
     btn.addEventListener("click", async () => {
       const vehicleNumber = input.value.trim().toUpperCase();
@@ -893,20 +1131,50 @@ async function startMap() {
     return block;
   }
 
-  function ticketCard(journey: BookedJourney): HTMLElement | null {
-    const expired = journey.journeyStatus === "EXPIRED";
-    const blocks = journey.legs.map((l) => legBlock(journey, l, expired)).filter((b): b is HTMLElement => b !== null);
+  const isBusLeg = (l: BookedLeg) => l.travelMode === "Bus" && !!l.legExtraInfo?.contents?.routeCode;
+  const hasBusTicket = (j: BookedJourney) => j.legs.some(isBusLeg);
+  const validUntil = (l: BookedLeg) => new Date(l.validTill).getTime();
+
+  /**
+   * "Active" = still usable: the journey isn't expired and at least one bus
+   * leg's validity window is open, whether or not it has been activated yet
+   * (the QR is needed after activation too). Everything else is past.
+   */
+  function isJourneyLive(j: BookedJourney): boolean {
+    if (j.journeyStatus === "EXPIRED") return false;
+    const now = Date.now();
+    return j.legs.some(
+      (l) => isBusLeg(l) && validUntil(l) > now && (l.bookingStatus.tag === "FRFSTicket" || l.bookingStatus.tag === "Feedback"),
+    );
+  }
+
+  const needsActivation = (j: BookedJourney) =>
+    j.legs.some(
+      (l) => isBusLeg(l) && l.bookingStatus.tag === "FRFSTicket" && l.bookingStatus.contents === "ACTIVE" && validUntil(l) > Date.now(),
+    );
+
+  /** When the soonest still-open leg lapses (Infinity if none are open). */
+  function nextExpiry(j: BookedJourney): number {
+    const now = Date.now();
+    const open = j.legs.filter((l) => isBusLeg(l) && validUntil(l) > now).map(validUntil);
+    return open.length ? Math.min(...open) : Infinity;
+  }
+
+  const lastExpiry = (j: BookedJourney) => Math.max(0, ...j.legs.filter(isBusLeg).map(validUntil));
+
+  function ticketCard(journey: BookedJourney, live: boolean): HTMLElement | null {
+    const blocks = journey.legs.map((l) => legBlock(journey, l, !live)).filter((b): b is HTMLElement => b !== null);
     if (blocks.length === 0) return null;
 
     const card = document.createElement("div");
-    card.className = "ticket";
+    card.className = live ? "ticket" : "ticket inactive";
     card.append(...blocks);
 
     // The app's QR is (most likely) the whole unifiedQR JSON object — see
     // STACK.md. One per journey (it holds every bus ticket). Drawn to a
     // canvas only; the payload is never shown as text, logged or stored.
-    // Hidden once expired.
-    if (journey.unifiedQR && !expired) {
+    // Only for active tickets — nothing to scan once it's past.
+    if (live && journey.unifiedQR) {
       const canvas = document.createElement("canvas");
       canvas.className = "ticket-qr";
       QRCode.toCanvas(canvas, JSON.stringify(journey.unifiedQR), { width: 220, margin: 2 }).catch(() => canvas.remove());
@@ -916,20 +1184,45 @@ async function startMap() {
   }
 
   async function refreshMyTickets() {
-    myTicketsEl.textContent = "Loading...";
+    lastTicketsRefresh = Date.now();
+    if (!ticketsActiveEl.hasChildNodes()) ticketsActiveEl.textContent = "Loading…";
     try {
-      const res = await client.listJourneys(10);
-      const cards = res.list.map((j) => ticketCard(j.contents)).filter((c): c is HTMLElement => c !== null);
-      if (cards.length === 0) {
-        myTicketsEl.textContent = "No bus tickets found.";
-        return;
+      const res = await client.listJourneys(15);
+      const journeys = res.list.map((j) => j.contents).filter(hasBusTicket);
+      const active = journeys.filter(isJourneyLive);
+      const past = journeys.filter((j) => !isJourneyLive(j));
+      // Active: tickets that still need activating first, then soonest to
+      // lapse. Past: most recently valid first.
+      active.sort((a, b) => Number(needsActivation(b)) - Number(needsActivation(a)) || nextExpiry(a) - nextExpiry(b));
+      past.sort((a, b) => lastExpiry(b) - lastExpiry(a));
+
+      const cards = (list: BookedJourney[], live: boolean) =>
+        list.map((j) => ticketCard(j, live)).filter((c): c is HTMLElement => c !== null);
+
+      const activeCards = cards(active, true);
+      if (activeCards.length) {
+        ticketsActiveEl.replaceChildren(...activeCards);
+      } else {
+        const none = document.createElement("p");
+        none.className = "hint";
+        none.textContent = "No active tickets. Book one from the Plan & book tab.";
+        ticketsActiveEl.replaceChildren(none);
       }
-      myTicketsEl.replaceChildren(...cards);
+      document.getElementById("tickets-active-count")!.textContent = active.length ? `(${active.length})` : "";
+
+      const pastCards = cards(past, false);
+      inactiveWrapEl.hidden = pastCards.length === 0;
+      ticketsInactiveEl.replaceChildren(...pastCards);
+      document.getElementById("tickets-inactive-count")!.textContent = pastCards.length ? `(${pastCards.length})` : "";
+
+      ticketsBadge.hidden = active.length === 0;
+      ticketsBadge.textContent = String(active.length);
     } catch (err) {
-      if (!handleIfAuthError(err)) myTicketsEl.textContent = `Failed to load tickets: ${err instanceof Error ? err.message : String(err)}`;
+      if (!handleIfAuthError(err)) ticketsActiveEl.textContent = `Couldn't load your tickets: ${err instanceof Error ? err.message : String(err)}`;
     }
   }
   document.getElementById("my-tickets-refresh")!.addEventListener("click", refreshMyTickets);
+  void refreshMyTickets(); // fills the badge on the tab
 
   // Poll the booking until it leaves PAYMENT_PENDING (or ~10 min pass).
   // 5s cadence like the app's own status checks; backs off if rate limited.
@@ -942,7 +1235,7 @@ async function startMap() {
         if (b.status !== "PAYMENT_PENDING") {
           ticketStatusEl.textContent = `Booking ${bookingId}: ${b.status} (${b.tickets.length} ticket(s)). Payment ${b.payment?.status ?? "n/a"}.`;
           renderTickets(b.tickets);
-          void refreshMyTickets();
+          openTicketsTab();
           return;
         }
         if (Date.now() - startedAt > 10 * 60_000) {

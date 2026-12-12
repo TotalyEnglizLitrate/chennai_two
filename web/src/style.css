@@ -1,88 +1,533 @@
+:root {
+  --topbar-h: 56px;
+  --ink: #17202f;
+  --muted: #5d6879;
+  --line: #dde3ec;
+  --surface: #ffffff;
+  --bg: #f4f6fa;
+  --brand: #0e2b4d;
+  --accent: #f5b301;
+  --primary: #0b57d0;
+  --primary-hover: #0a49ad;
+  --danger: #c5221f;
+  --ok: #1e7e34;
+  --radius: 10px;
+}
+
 * {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
-  color: #1a1a1a;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
 }
 
-#login {
-  max-width: 320px;
-  margin: 15vh auto;
-  padding: 1.5rem;
-  text-align: center;
+[hidden] {
+  display: none !important;
+}
+
+h1,
+h2 {
+  margin: 0;
+}
+
+/* ---- header ---------------------------------------------------------- */
+
+#topbar {
+  height: var(--topbar-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1rem;
+  background: var(--brand);
+  color: white;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  position: relative;
+  z-index: 1000; /* above Leaflet's panes */
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand-icon {
+  color: var(--accent);
+}
+
+.brand-name {
+  font-weight: 700;
+  font-size: 1.1rem;
+  letter-spacing: 0.01em;
+}
+
+.brand-tag {
+  font-size: 0.72rem;
+  opacity: 0.7;
+  padding-left: 0.55rem;
+  border-left: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+#account,
+#account-signed-in {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.account-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+.account-badge .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4cd964;
+}
+
+#topbar button {
+  background: transparent;
+  color: white;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+#topbar button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+#topbar button.primary {
+  background: var(--accent);
+  color: #1a1a1a;
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+#topbar button.primary:hover:not(:disabled) {
+  background: #ffc933;
+}
+
+/* ---- buttons / inputs (shared) ----------------------------------------- */
+
+button {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #c3ccd9;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #eef2f8;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+button.big {
+  font-size: 1rem;
+  padding: 0.75rem 1.5rem;
+}
+
+button.link {
+  border: none;
+  background: none;
+  color: var(--primary);
+  padding: 0.25rem 0;
+  text-decoration: underline;
+}
+
+button.link:hover:not(:disabled) {
+  background: none;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+input,
+select {
+  font: inherit;
+  font-size: 0.9rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  margin-top: 0.25rem;
+  border: 1px solid #c3ccd9;
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+}
+
+label {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #33415a;
+  margin-bottom: 0.65rem;
 }
 
 .hint {
-  color: #666;
-  font-size: 0.85rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+  margin: 0.25rem 0 0.65rem;
 }
 
 .error {
-  color: #d93025;
+  color: var(--danger);
   font-size: 0.85rem;
   min-height: 1.2em;
+  margin: 0.5rem 0 0;
 }
 
-#login form {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 1rem;
+.error.info {
+  color: var(--muted);
 }
 
-#login input {
+/* ---- signed-out welcome ------------------------------------------------ */
+
+#login {
   flex: 1;
-  padding: 0.6rem;
-  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1rem;
 }
 
-#login button {
-  padding: 0.6rem 1rem;
+.hero {
+  max-width: 520px;
+  text-align: center;
 }
+
+.hero h1 {
+  font-size: 1.9rem;
+  line-height: 1.2;
+  margin-bottom: 0.75rem;
+}
+
+.hero p {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.hero .tagline {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 1rem;
+}
+
+.hero .hint {
+  margin-top: 1.5rem;
+}
+
+.features {
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0 0;
+  text-align: left;
+  display: inline-block;
+  color: #33415a;
+  font-size: 0.92rem;
+}
+
+.features li {
+  padding: 0.2rem 0 0.2rem 1.4rem;
+  position: relative;
+}
+
+.features li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: var(--ok);
+  font-weight: 700;
+}
+
+/* ---- login popup ------------------------------------------------------- */
+
+dialog {
+  width: min(92vw, 380px);
+  border: none;
+  border-radius: 14px;
+  padding: 1.25rem 1.4rem 1.4rem;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgba(14, 43, 77, 0.55);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.dialog-head h2 {
+  font-size: 1.25rem;
+}
+
+.icon-btn {
+  border: none;
+  background: none;
+  font-size: 1.6rem;
+  line-height: 1;
+  padding: 0 0.4rem;
+  color: var(--muted);
+}
+
+dialog form button.primary {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+dialog form button.link {
+  display: block;
+  margin: 0.6rem auto 0;
+  font-size: 0.82rem;
+}
+
+.phone-field {
+  display: flex;
+  align-items: stretch;
+  margin-top: 0.25rem;
+}
+
+.phone-field .prefix {
+  display: flex;
+  align-items: center;
+  padding: 0 0.7rem;
+  background: #eef2f8;
+  border: 1px solid #c3ccd9;
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  font-weight: 600;
+  color: #33415a;
+}
+
+.phone-field input {
+  margin-top: 0;
+  border-radius: 0 8px 8px 0;
+}
+
+/* ---- app layout -------------------------------------------------------- */
 
 #app {
   display: flex;
-  height: 100vh;
+  /* A fixed height, NOT flex: 1 — flex-basis would override it and leave the
+     height indefinite, which collapses the map's height: 100% to zero. */
+  flex: none;
+  height: calc(100vh - var(--topbar-h));
+  height: calc(100dvh - var(--topbar-h));
 }
 
 #map {
   flex: 1;
   height: 100%;
+  z-index: 0;
 }
 
 #panel {
-  width: 280px;
-  padding: 1rem;
-  border-left: 1px solid #ddd;
+  width: 380px;
+  max-width: 45vw;
+  padding: 0.75rem;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
   overflow-y: auto;
+  position: relative;
 }
 
-#panel label {
-  display: block;
+.sheet-handle {
+  display: none;
+}
+
+/* sticky top of the panel: (phone) drag handle + the two tabs */
+.panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: -0.75rem -0.75rem 0.75rem;
+  padding: 0.35rem 0.75rem 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.tab {
+  flex: 1;
+  border: none;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 0.6rem 0.4rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tab:hover:not(:disabled) {
+  background: #eaeff7;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.badge {
+  display: inline-block;
+  min-width: 1.2rem;
+  padding: 0 0.35rem;
+  margin-left: 0.25rem;
+  border-radius: 999px;
+  background: var(--primary);
+  color: white;
+  font-size: 0.72rem;
+  line-height: 1.2rem;
+  text-align: center;
+}
+
+.tickets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.tickets-head h2 {
+  font-size: 1.05rem;
+}
+
+.group-title {
+  margin: 0.9rem 0 0.1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+details.past {
+  margin-top: 1.1rem;
+}
+
+details.past summary {
+  cursor: pointer;
+  padding: 0.4rem 0;
   font-size: 0.85rem;
-  margin-bottom: 0.5rem;
+  font-weight: 600;
+  color: #33415a;
 }
 
-#panel input,
-#panel select {
-  width: 100%;
-  padding: 0.4rem;
-  margin-top: 0.25rem;
+.ticket.inactive {
+  background: #f1f2f4;
+  border-color: #d4d7dd;
+  color: #6b7280;
 }
 
-#panel button {
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.85rem 0.9rem 0.9rem;
+  margin-bottom: 0.75rem;
+}
+
+.card h2 {
+  font-size: 0.95rem;
+  margin-bottom: 0.7rem;
+}
+
+.card h2 span {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.card > button {
   width: 100%;
-  padding: 0.5rem;
-  margin-bottom: 1rem;
+}
+
+.card button + button,
+.card .row + button {
+  margin-top: 0.4rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.row label {
+  flex: 1;
+}
+
+/* hide the Results card until a search has put something in it */
+.card.results:not(:has(#route-legend > *, #journey-list > *, #journey-status:not(:empty))) {
+  display: none;
+}
+
+.price {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0.6rem 0;
 }
 
 #status {
-  font-size: 0.8rem;
-  color: #555;
+  position: sticky;
+  bottom: 0;
+  font-size: 0.82rem;
+  color: #33415a;
   white-space: pre-wrap;
+  background: #fffbe6;
+  border: 1px solid #f1e3a0;
+  border-radius: var(--radius);
+  padding: 0.55rem 0.7rem;
 }
+
+#status:empty {
+  display: none;
+}
+
+/* ---- map markers ------------------------------------------------------- */
 
 .stop-marker {
   width: 10px;
@@ -111,66 +556,32 @@ body {
   transition: transform 0.3s linear;
 }
 
-#panel hr {
-  border: none;
-  border-top: 1px solid #ddd;
-  margin: 1rem 0;
-}
-
-#panel h3 {
-  font-size: 0.9rem;
-  margin: 0 0 0.75rem;
-}
-
-.suggestions {
-  position: relative;
-  z-index: 10;
-  background: white;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
-  max-height: 200px;
-  overflow-y: auto;
-}
-
-.suggestion {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 0.4rem 0.5rem;
-  border: none;
-  background: none;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.suggestion:hover {
-  background: #f0f0f0;
-}
-
-#route-legend {
-  font-size: 0.8rem;
-  margin-bottom: 1rem;
-}
-
-#route-legend .legend-item {
+/* Grouped stops: small, translucent, so they inform without shouting.
+   `.leaflet-marker-icon.stop-cluster` (two classes) is needed: Leaflet's own
+   `.leaflet-marker-icon { display: block }` is injected after this file and
+   would otherwise beat `display: flex`, leaving the count stuck top-left. */
+.leaflet-marker-icon.stop-cluster {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 0.3rem;
-}
-
-#route-legend .legend-swatch {
-  width: 10px;
-  height: 10px;
+  justify-content: center;
+  box-sizing: border-box;
   border-radius: 50%;
-  flex-shrink: 0;
+  background: rgba(70, 80, 100, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  color: #fff;
+  font: 600 8px/1 system-ui, sans-serif;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.7);
+  cursor: pointer;
+  transition: background 0.15s;
 }
 
-.pin-buttons {
-  display: flex;
-  gap: 0.4rem;
-  margin-bottom: 0.5rem;
+.leaflet-marker-icon.stop-cluster:hover {
+  background: rgba(70, 80, 100, 0.7);
+}
+
+.stop-cluster span {
+  display: block;
+  line-height: 1;
 }
 
 .pin-marker {
@@ -196,41 +607,230 @@ body {
   cursor: crosshair;
 }
 
-.ticket {
-  border: 1px solid #2e7d32;
-  border-radius: 4px;
-  padding: 0.5rem;
-  margin-top: 0.5rem;
-  font-size: 0.8rem;
-}
+/* ---- lists inside the panel ------------------------------------------- */
 
-.ticket-qr {
-  display: block;
-  margin: 0.5rem auto;
+.suggestions {
+  position: relative;
+  z-index: 10;
   background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  max-height: 200px;
+  overflow-y: auto;
 }
 
-.stop-cluster {
+.suggestion {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  border-radius: 0;
+  background: none;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.suggestion:hover {
+  background: #f0f0f0;
+}
+
+.pin-buttons {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.pin-buttons button {
+  flex: 1;
+  padding: 0.5rem 0.4rem;
+}
+
+#route-legend {
+  font-size: 0.82rem;
+  margin-bottom: 0.5rem;
+}
+
+#route-legend .legend-item {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+}
+
+#route-legend .legend-swatch {
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
-  background: rgba(85, 85, 85, 0.75);
-  box-sizing: border-box;
-  border: 1px solid white;
-  color: white;
-  font: 600 0.55rem/1 system-ui, sans-serif;
-  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .legend-item .book-route {
   margin-left: auto;
-  padding: 0.1rem 0.5rem;
+  padding: 0.15rem 0.6rem;
   font-size: 0.75rem;
+}
+
+.ticket {
+  border: 1px solid #b9d9bf;
+  background: #f6fbf7;
+  border-radius: var(--radius);
+  padding: 0.6rem 0.7rem;
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.ticket button {
+  margin-top: 0.4rem;
+}
+
+.ticket input {
+  margin-top: 0.4rem;
 }
 
 .ticket-leg + .ticket-leg {
   border-top: 1px dashed #aaa;
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+}
+
+.ticket-qr {
+  display: block;
+  margin: 0.6rem auto 0;
+  background: white;
+}
+
+/* ---- phones: full-screen map + bottom sheet ----------------------------- */
+
+@media (max-width: 760px) {
+  :root {
+    --topbar-h: 52px;
+  }
+
+  #topbar {
+    padding: 0 0.75rem;
+  }
+
+  .brand-tag,
+  .account-badge {
+    display: none;
+  }
+
+  #app {
+    position: relative;
+    display: block;
+    overflow: hidden;
+  }
+
+  #map {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
+
+  #panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    padding: 0 0.6rem calc(0.6rem + env(safe-area-inset-bottom));
+    border-left: none;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.25);
+    z-index: 500; /* over the map, under the header and dialog */
+    overscroll-behavior: contain;
+    transition: height 0.22s ease;
+  }
+
+  #panel.sheet-peek {
+    height: 56px;
+    overflow: hidden;
+  }
+
+  #panel.sheet-half {
+    height: 46%;
+  }
+
+  #panel.sheet-full {
+    height: calc(100% - 8px);
+  }
+
+  .panel-head {
+    margin: 0 -0.6rem 0.5rem;
+    padding: 0 0.6rem;
+    border-radius: 16px 16px 0 0;
+  }
+
+  .sheet-handle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    width: calc(100% + 1.2rem);
+    margin: 0 -0.6rem 0.4rem;
+    padding: 0.55rem 0 0.35rem;
+    border: none;
+    border-radius: 16px 16px 0 0;
+    background: var(--bg);
+    touch-action: none; /* we handle the vertical swipe ourselves */
+  }
+
+  .sheet-handle .grip {
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: #b6bfce;
+  }
+
+  .sheet-handle .sheet-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  /* comfortable touch targets; 16px text stops iOS zooming into fields */
+  button,
+  .suggestion {
+    min-height: 44px;
+  }
+
+  .legend-item .book-route,
+  .icon-btn {
+    min-height: 36px;
+    min-width: 44px;
+  }
+
+  input,
+  select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .pin-buttons {
+    flex-wrap: wrap;
+  }
+
+  .pin-buttons button {
+    min-width: 30%;
+  }
+
+  .row {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .hero h1 {
+    font-size: 1.6rem;
+  }
+
+  #status {
+    bottom: calc(0.3rem + env(safe-area-inset-bottom));
+  }
+
+  /* the leaflet zoom buttons sit top-left; keep them clear of the header */
+  .leaflet-top {
+    margin-top: 0.25rem;
+  }
 }

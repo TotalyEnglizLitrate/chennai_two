@@ -21,6 +21,9 @@ export function createMap(elementId: string, center: { lat: number; lon: number 
     attribution: "&copy; OpenStreetMap contributors",
     maxZoom: 19,
   }).addTo(map);
+  // On phones the bottom sheet covers the bottom-right corner, and the OSM
+  // attribution has to stay visible — move it to the top right.
+  if (window.matchMedia("(max-width: 760px)").matches) map.attributionControl.setPosition("topright");
   return map;
 }
 
@@ -314,7 +317,8 @@ export class AllStopsLayer {
       }
       const lat = members.reduce((a, s) => a + s.lt, 0) / members.length;
       const lng = members.reduce((a, s) => a + s.ln, 0) / members.length;
-      const size = members.length < 10 ? 14 : members.length < 100 ? 18 : 22;
+      const n = members.length;
+      const size = n < 10 ? 12 : n < 100 ? 15 : n < 1000 ? 19 : 24;
       L.marker([lat, lng], {
         icon: L.divIcon({
           className: "stop-cluster",
