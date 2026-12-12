@@ -15,9 +15,7 @@ import { wireStopAutocomplete } from "./stopSearch.js";
 import { logBooking } from "./debugLog.js";
 import QRCode from "qrcode";
 
-// routesBetweenStops' alternateRouteCodes can run long; cap how many we
-// draw/fetch at once so one P2P search doesn't fire dozens of frfsRoute
-// calls or a map with 20 overlapping colors.
+// Cap on routes drawn per search (each costs a frfsRoute call).
 const MAX_OVERLAY_ROUTES = ROUTE_OVERLAY_COLORS.length;
 
 const POLL_INTERVAL_MS = 5000;
@@ -27,13 +25,7 @@ function parseRetryAfterSeconds(message: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-// Headers the real backend expects alongside `token` (see README's "Base
-// URL and headers" section / openapi.json's header components). The
-// package/version values identify this as a non-production test client;
-// if the backend starts rejecting requests, that itself is a useful finding
-// (see STACK.md's "open questions" section) — it'd mean the API enforces an
-// app allowlist and this approach needs a backend-for-frontend instead of
-// calling it straight from the browser.
+// Headers the backend expects alongside `token`; identifies a non-production test client.
 const client = new ChennaiOneClient({
   baseUrl: "/api/pilot/app/v2",
   headers: {
@@ -59,8 +51,7 @@ const phoneSubmit = document.getElementById("phone-submit") as HTMLButtonElement
 const otpSubmit = document.getElementById("otp-submit") as HTMLButtonElement;
 let authId: string | undefined;
 
-// The backend requires a "deviceToken" on verify — a per-install UUID, not a
-// real push token. Generate one once and keep it stable across sessions.
+// Per-install UUID the backend requires on verify (not a push token).
 function getDeviceToken(): string {
   const key = "chennai-one-web-device-token";
   let token = localStorage.getItem(key);
@@ -99,19 +90,14 @@ function showLoginStep(step: "phone" | "otp") {
 function openLogin() {
   if (loginDialog.open) return;
   setLoginMessage("");
-  // If a code was already sent, go straight to entering it — asking for a
-  // new one would hit the (rate-limited) /auth endpoint again.
+  // Code already sent: skip to entering it (avoids another rate-limited /auth).
   showLoginStep(authId ? "otp" : "phone");
   renderPhoneButton();
   loginDialog.showModal();
   (authId ? otpInput : phoneInput).focus();
 }
 
-// --- /auth rate limit ------------------------------------------------------
-// The backend throttles /auth with escalating waits (minutes, then hours on
-// repeat). So: never retry on our own, ignore double-clicks while a request
-// is in flight, and remember a cooldown across reloads so reloading the page
-// can't be used to hammer it.
+// --- /auth rate limit: escalating waits. Never auto-retry, ignore double-clicks, persist the cooldown across reloads.
 const AUTH_COOLDOWN_KEY = "chennai-one-web-auth-cooldown-until";
 let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
 let sendingCode = false;
@@ -151,9 +137,7 @@ function renderPhoneButton() {
   }
 }
 
-// Cache the auth token so a page reload doesn't need a fresh OTP — the
-// backend rate-limits /auth, and re-triggering it on every reload during
-// testing is what caused that.
+// Cache the token so reloads don't need a fresh OTP (/auth is rate limited).
 const TOKEN_KEY = "chennai-one-web-token";
 
 function cacheToken(token: string) {
@@ -164,9 +148,7 @@ function clearCachedToken() {
   localStorage.removeItem(TOKEN_KEY);
 }
 
-// A cached token can be stale (expired, or invalidated by logging in
-// elsewhere) — when a call 401s, drop it and show the login popup instead of
-// leaving the app stuck showing stale state.
+// A cached token can be stale: on 401 drop it and show the login popup.
 function handleIfAuthError(err: unknown): boolean {
   if (err instanceof ApiError && err.status === 401) {
     clearCachedToken();
@@ -255,8 +237,7 @@ document.getElementById("logout")!.addEventListener("click", async () => {
   try {
     await client.logout();
   } catch {
-    // token may already be stale/expired server-side; the cache is cleared
-    // either way, which is what matters locally.
+    // The server-side token may be stale; the local cache is cleared either way.
   }
   location.reload();
 });
@@ -273,10 +254,7 @@ document.getElementById("logout")!.addEventListener("click", async () => {
   }
 }
 
-// --- mobile bottom sheet --------------------------------------------------
-// On phones the panel is a sheet over a full-screen map with three heights.
-// (On desktop these classes do nothing — the CSS only applies them in the
-// narrow-screen media query.)
+// --- mobile bottom sheet (three heights; CSS applies only in the narrow media query) ---
 type SheetState = "peek" | "half" | "full";
 const SHEET_ORDER: SheetState[] = ["peek", "half", "full"];
 const panelEl = document.getElementById("panel")!;
@@ -321,8 +299,7 @@ const stepSheet = (dir: 1 | -1) => {
   });
 }
 
-// When an action needs the map (placing a pin), tuck the sheet away and
-// bring it back afterwards; searching reveals the results.
+// Tuck the sheet away while placing a pin; reveal it for results.
 let sheetAutoCollapsed = false;
 function collapseForMapTap() {
   if (sheetState === "peek") return;
@@ -348,12 +325,7 @@ async function startMap() {
   const stops = new StopLayer(map);
   const routeOverlay = new RouteOverlayLayer(map);
 
-  // Fetch once per session: the app's full offline route master list (bus
-  // number -> every route code for it, all directions/variants). This is
-  // what the shortName lookup should have been from the start — it doesn't
-  // depend on a vehicle being live nearby right now, unlike scanning
-  // nearbyDrivers (which is why e.g. "515B"/"515M" never resolved: real
-  // routes, just no live vehicle near the test point when tried).
+  // Full offline route master (bus number -> route codes), loaded once per session.
   statusEl.textContent = "Loading route data...";
   const routeMaster = await loadRouteMaster(client).catch((err) => {
     statusEl.textContent = `Failed to load route data: ${err instanceof Error ? err.message : String(err)}`;
@@ -361,21 +333,15 @@ async function startMap() {
   });
   statusEl.textContent = "";
 
-  // Idle backdrop: every bus stop, hidden whenever a route or search is
-  // shown (each of those draws its own stops) and restored by "Clear".
+  // Idle backdrop: all stops, hidden while a route/search is shown.
   const stopSelection = new StopSelectionLayer(map);
   const allStops = new AllStopsLayer(map, routeMaster.stops, (stop) => selectStop(stop));
   allStops.setVisible(true);
 
-  // Route details are stable for the session, so a route already looked up
-  // shouldn't re-hit the API.
+  // Route details are stable per session; cache them.
   const routeCache = new Map<string, RouteDetails>();
 
-  // Switching routes while a lookup/poll for the previous one is still
-  // in flight could let its late-arriving response overwrite the new
-  // route's markers/stops (it was still "seen" as far as that stale call
-  // knew) — every async step below checks this hasn't been superseded by
-  // a newer click before applying its result.
+  // Bumped on every new action; async steps bail if superseded so stale responses can't overwrite newer state.
   let currentGeneration = 0;
 
   async function withGeneration(fn: (myGeneration: number) => Promise<void>) {
@@ -400,11 +366,7 @@ async function startMap() {
       variantLabel.hidden = true;
       variantSelect.innerHTML = "";
 
-      // "typed" might be a bus number (e.g. "7H") or already an internal
-      // route code (e.g. "205"). A bus number can genuinely map to several
-      // *different* routes, not just a forward/reverse of one path — e.g.
-      // "19" covers 9 distinct endpoint-pairs — so when there's more than
-      // one, show a picker instead of guessing which one the user meant.
+      // "typed" may be a bus number or a route code; a number can map to several distinct routes, so offer a picker.
       const variants = routeMaster.lookup(typed);
       if (!variants) {
         statusEl.textContent = `"${typed}" isn't a known bus number; trying it as a route code directly...`;
@@ -443,12 +405,7 @@ async function startMap() {
 
   const stopByCode = new Map(routeMaster.stops.map((st) => [st.cd, st]));
 
-  /**
-   * Fetches (cached) route shapes for these codes, draws them all in the
-   * overlay with a legend, and returns a "N route(s) shown" summary — or
-   * null if a newer action superseded this one meanwhile. Capped at the
-   * palette length so one search can't fan out into dozens of calls.
-   */
+  /** Draws route shapes + legend (capped at the palette length). Returns a summary, or null if superseded. */
   async function showRouteCodes(
     allCodes: string[],
     myGeneration: number,
@@ -479,9 +436,7 @@ async function startMap() {
         label.textContent = `${r.shortName}: ${r.longName}`; // API strings: textContent only
         item.append(swatch, label);
 
-        // Booking = a single bus ticket on this route between the searched
-        // boarding/alighting stops (the buy flow below). Only offered when
-        // the pair is on this route and in its direction of travel.
+        // Book: one ticket between the searched stops; only if they're on this route in travel direction.
         const pair = pairs?.get(r.code);
         const seq = (code: string) => r.stops.find((st) => st.code === code)?.sequenceNum;
         const fromSeq = pair && seq(pair.from);
@@ -562,9 +517,7 @@ async function startMap() {
   });
   updateSearchButtons();
 
-  // Clicking a stop on the map: first click = From, next = To; clicking
-  // again once both are set starts over with a new From. (If a pin is armed,
-  // the map click places that pin instead — the stop click is ignored.)
+  // Map stop click: first = From, next = To, a third restarts. Ignored while a pin is armed.
   function selectStop(stop: StopMasterEntry) {
     if (pins.isArmed()) return;
     if (!originStopCode || destinationStopCode) {
@@ -591,9 +544,7 @@ async function startMap() {
         statusEl.textContent = "Choose a start stop and a destination stop from the suggestions first.";
         return;
       }
-      // This is a different mode than single-route tracking — drop its
-      // state so stale markers/polling from it don't linger alongside the
-      // overlay.
+      // Drop single-route tracking state.
       if (pollHandle) clearTimeout(pollHandle);
       liveBuses.clear();
       stops.setStops([]);
@@ -617,9 +568,7 @@ async function startMap() {
         return;
       }
 
-      // No direct route between the two stops. Fall back to the same search
-      // the map pins use (multimodalSearch at the stops' coordinates), which
-      // can find journeys with transfers or a walk between stops.
+      // No direct route: fall back to the pin search at the stops' coordinates (finds transfers/walks).
       const from = stopByCode.get(originStopCode);
       const to = stopByCode.get(destinationStopCode);
       if (!from || !to) {
@@ -639,10 +588,7 @@ async function startMap() {
     }),
   );
 
-  // --- pin-based route search: drop A/B on the map ----------------------
-  // The app does this server-side (/multimodalSearch snaps pins to stops);
-  // see STACK.md. Results are drawn through the same overlay as the
-  // stop-to-stop search above.
+  // --- pin-based route search (server snaps pins to stops; see STACK.md) ---
 
   const findPinBtn = document.getElementById("find-pin-routes") as HTMLButtonElement;
   const pins = new PinLayer(map, () => {
@@ -659,7 +605,6 @@ async function startMap() {
   });
   /** Leave any route / journey / bus search and return to the idle view. */
   function quitSearch() {
-    // Full reset back to the idle view (all stops, nothing searched).
     currentGeneration++; // invalidate any in-flight search/poll
     if (pollHandle) clearTimeout(pollHandle);
     pins.clear();
@@ -729,11 +674,8 @@ async function startMap() {
     }),
   );
 
-  // --- multi-leg journey booking (Walk + Metro + Bus ... in one purchase) -
-  // Same safety shape as the single ticket: "Book" only prices it
-  // (initiate), a confirm dialog lists every leg and the total, and only
-  // then is a payment order created and the hosted payment page opened. We
-  // never mark anything paid ourselves — we poll the backend's own status.
+  // --- multi-leg journey booking ---
+  // "Book" only prices it; a confirm dialog precedes payment; paid state comes from the backend.
 
   const journeyList = document.getElementById("journey-list")!;
   const journeyStatusEl = document.getElementById("journey-status")!;
@@ -780,8 +722,7 @@ async function startMap() {
       const total = j.estimatedMinFare.amount === j.estimatedMaxFare.amount ? inr(j.estimatedMaxFare) : `${inr(j.estimatedMinFare)}–${j.estimatedMaxFare.amount}`;
       if (!confirm(`Book this journey (1 adult)?\n\n${j.legs.map(legFareLine).join("\n")}\n\nTotal ${total}\n\nYou'll then be sent to the payment page.`)) return;
 
-      // Opened here, as close to the click as possible, so popup blockers
-      // are less likely to stop it; a visible link is the fallback below.
+      // Open synchronously from the click so popup blockers allow it; a link is the fallback.
       const payTab = window.open("about:blank", "_blank");
       let confirmed;
       try {
@@ -817,11 +758,7 @@ async function startMap() {
     }
   }
 
-  // A journey counts as paid/ticketed once any non-Walk leg has left the
-  // "Initial" booking state (captured: bus legs go Initial/BOOKING_PENDING ->
-  // FRFSTicket/ACTIVE). paymentStatus alone isn't enough: in captured traffic
-  // it still said PENDING while booking/info already showed ticketed legs.
-  // Taxi legs are excluded: they sit in "TaxiEstimate" without any ticket.
+  // Ticketed once a non-Walk, non-Taxi leg leaves "Initial"; paymentStatus alone stays PENDING (captured).
   const isTicketed = (info: InitiatedJourney) =>
     info.legs.some((l) => l.travelMode !== "Walk" && l.travelMode !== "Taxi" && l.bookingStatus.tag !== "Initial");
 
@@ -831,11 +768,7 @@ async function startMap() {
       .map((l) => `${l.travelMode} ${typeof l.bookingStatus.contents === "string" ? l.bookingStatus.contents : l.bookingStatus.tag}`)
       .join(", ");
 
-  // Each tick: paymentStatus (catches an explicit failure) then booking/info
-  // (catches the actual ticketing). Stops when the legs are ticketed, the
-  // payment reports something other than PENDING, or ~10 min pass. Only
-  // PENDING has been observed from paymentStatus, so other values are shown
-  // as-is rather than interpreted.
+  // Each tick: paymentStatus (explicit failure), then booking/info (ticketing). Stops when ticketed, non-PENDING, or after ~10 min.
   function watchJourney(journeyId: string, startedAt: number) {
     if (journeyPollHandle) clearTimeout(journeyPollHandle);
     const tick = async () => {
@@ -872,11 +805,8 @@ async function startMap() {
     tick();
   }
 
-  // --- ticket purchase (single bus ticket on the loaded route) -----------
-  // Buying is two deliberate steps: "Get fare" is read-only; "Buy and pay"
-  // asks for confirmation, creates the booking, and opens the backend's
-  // hosted payment page. We never mark anything paid ourselves — we only
-  // poll the booking status the backend reports.
+  // --- ticket purchase ---
+  // Fare check is read-only; buying confirms first, then opens the hosted payment page.
 
   const ticketEl = document.getElementById("ticket-section")!;
   const fromSel = document.getElementById("ticket-from") as HTMLSelectElement;
@@ -959,8 +889,7 @@ async function startMap() {
         serviceTier: tierSel.value,
         imeiNumber: getDeviceToken(),
       });
-      // Don't trust the search to honour the tier: only Ordinary has been
-      // seen in captured searches. Use a quote of exactly the chosen tier.
+      // Search may ignore the tier (only Ordinary seen); quote exactly the chosen one.
       const tierName = tierSel.selectedOptions[0]?.textContent ?? tierSel.value;
       const quote = res.quotes.find((q) => q.serviceTierType === tierSel.value);
       if (!quote) {
@@ -987,7 +916,7 @@ async function startMap() {
     const to = toSel.selectedOptions[0]?.textContent;
     if (!confirm(`Buy ${quote.quantity} ticket(s) on ${ticketRoute.shortName}\n${from} → ${to}\nTotal ₹${quote.price}?\n\nYou'll then be sent to the payment page.`)) return;
     buyBtn.disabled = true;
-    // Open the tab synchronously from the click so popup blockers allow it.
+    // Open synchronously from the click (popup blockers).
     const payTab = window.open("about:blank", "_blank");
     try {
       const booking = await client.confirmQuote(quote);
@@ -1011,8 +940,7 @@ async function startMap() {
     }
   });
 
-  // Tickets are shown in memory only — never stored. qrData is the QR
-  // payload (a credential), so it isn't displayed as text here.
+  // In-memory only; qrData is a credential, never shown as text.
   function renderTickets(tickets: FrfsTicket[]) {
     const list = document.getElementById("ticket-list")!;
     list.replaceChildren(
@@ -1034,10 +962,7 @@ async function startMap() {
     );
   }
 
-  // --- my tickets: view + activate ----------------------------------------
-  // Activation binds the ticket to the bus you're boarding and can't be
-  // undone, so it's an explicit, confirmed action. QR payloads are never
-  // rendered as text or logged.
+  // --- my tickets --- activation is irreversible, so it's explicit and confirmed; QR payloads are never shown or logged.
 
   const ticketsActiveEl = document.getElementById("tickets-active")!;
   const ticketsInactiveEl = document.getElementById("tickets-inactive")!;
@@ -1056,7 +981,7 @@ async function startMap() {
     tabPlan.setAttribute("aria-selected", String(!tickets));
     tabTickets.setAttribute("aria-selected", String(tickets));
     panelEl.scrollTop = 0;
-    // Refresh when opening unless it was loaded in the last 30s.
+    // Skip if loaded in the last 30s.
     if (tickets && Date.now() - lastTicketsRefresh > 30_000) void refreshMyTickets();
   }
   /** Jump to My tickets and force a fresh load (used right after a purchase). */
@@ -1075,14 +1000,12 @@ async function startMap() {
   });
 
 
-  // One block per bus leg: a multi-leg journey has a separate ticket (and a
-  // separate activation) for each bus. `legOrder` is the leg's own order.
+  // One block per bus leg (each has its own ticket and activation).
   function legBlock(journey: BookedJourney, leg: BookedLeg, expired: boolean): HTMLElement | null {
     const info = leg.legExtraInfo?.contents;
     if (leg.travelMode !== "Bus" || !info?.routeCode) return null;
     const state = typeof leg.bookingStatus.contents === "string" ? leg.bookingStatus.contents : "";
-    // A leg is usable only while its own validity window is open, even if
-    // the journey as a whole still is (e.g. the first bus of two has lapsed).
+    // A leg is usable only within its own validity window.
     const legExpired = expired || new Date(leg.validTill).getTime() <= Date.now();
     const active = leg.bookingStatus.tag === "FRFSTicket" && state === "ACTIVE" && !legExpired;
     const stateLabel = active
@@ -1141,16 +1064,14 @@ async function startMap() {
       busesBtn.disabled = true;
       busList.textContent = "Looking up live buses...";
       try {
-        // One call per click (no polling) — routeServiceability is rate limited.
+        // One call per click; routeServiceability is rate limited.
         const res = await client.routeServiceability(info.routeCode);
         const vehicles = res.legs.flatMap((l) => l.routeWithLiveVehicles).flatMap((r) => r.liveVehicles);
         if (vehicles.length === 0) {
           busList.textContent = "No live buses on this route right now.";
           return;
         }
-        // Matching tier first. Other tiers are shown, not hidden: the
-        // backend's accepted-tier list can be wider than an exact match
-        // (e.g. an ORDINARY ticket also accepts NON AC).
+        // Matching tier first; others shown since accepted tiers can be wider (ORDINARY also accepts NON AC).
         const sorted = [...vehicles].sort(
           (a, b) => Number(b.serviceTierType === ticketTier) - Number(a.serviceTierType === ticketTier),
         );
@@ -1179,11 +1100,7 @@ async function startMap() {
   const hasBusTicket = (j: BookedJourney) => j.legs.some(isBusLeg);
   const validUntil = (l: BookedLeg) => new Date(l.validTill).getTime();
 
-  /**
-   * "Active" = still usable: the journey isn't expired and at least one bus
-   * leg's validity window is open, whether or not it has been activated yet
-   * (the QR is needed after activation too). Everything else is past.
-   */
+  /** Active = not expired, with a bus leg still in its validity window (activated or not). */
   function isJourneyLive(j: BookedJourney): boolean {
     if (j.journeyStatus === "EXPIRED") return false;
     const now = Date.now();
@@ -1214,10 +1131,7 @@ async function startMap() {
     card.className = live ? "ticket" : "ticket inactive";
     card.append(...blocks);
 
-    // The app's QR is (most likely) the whole unifiedQR JSON object — see
-    // STACK.md. One per journey (it holds every bus ticket). Drawn to a
-    // canvas only; the payload is never shown as text, logged or stored.
-    // Only for active tickets — nothing to scan once it's past.
+    // QR = the whole unifiedQR JSON (see STACK.md), one per journey; canvas only, active tickets only.
     if (live && journey.unifiedQR) {
       const canvas = document.createElement("canvas");
       canvas.className = "ticket-qr";
@@ -1235,8 +1149,7 @@ async function startMap() {
       const journeys = res.list.map((j) => j.contents).filter(hasBusTicket);
       const active = journeys.filter(isJourneyLive);
       const past = journeys.filter((j) => !isJourneyLive(j));
-      // Active: tickets that still need activating first, then soonest to
-      // lapse. Past: most recently valid first.
+      // Active: needs-activation first, then soonest expiry. Past: most recent first.
       active.sort((a, b) => Number(needsActivation(b)) - Number(needsActivation(a)) || nextExpiry(a) - nextExpiry(b));
       past.sort((a, b) => lastExpiry(b) - lastExpiry(a));
 
@@ -1268,8 +1181,7 @@ async function startMap() {
   document.getElementById("my-tickets-refresh")!.addEventListener("click", refreshMyTickets);
   void refreshMyTickets(); // fills the badge on the tab
 
-  // Poll the booking until it leaves PAYMENT_PENDING (or ~10 min pass).
-  // 5s cadence like the app's own status checks; backs off if rate limited.
+  // Poll until the booking leaves PAYMENT_PENDING (~10 min cap, 5s cadence, backs off if rate limited).
   function watchBooking(bookingId: string, startedAt: number) {
     if (bookingPollHandle) clearTimeout(bookingPollHandle);
     const tick = async () => {
@@ -1324,12 +1236,7 @@ async function startMap() {
     liveBuses.clear(); // drop the previous route's markers immediately, don't wait for the next poll
     const poll = async () => {
       try {
-        // routeServiceability returns every live vehicle on this specific
-        // route (one direction/branch) in one call — no area-scanning
-        // needed (see STACK.md's "bus route lookup" note for how this was
-        // found). Only the one currently selected variant, since different
-        // variants are genuinely different physical paths, not the same
-        // route forward vs. reverse.
+        // One routeServiceability call returns all live vehicles on the selected variant (see STACK.md).
         const res = await client.routeServiceability(routeCode);
         if (myGeneration !== currentGeneration) return; // a newer route was selected meanwhile
 
@@ -1351,8 +1258,7 @@ async function startMap() {
         const message = err instanceof Error ? err.message : String(err);
         const retryAfterSec = parseRetryAfterSeconds(message);
         if (retryAfterSec) {
-          // Retrying at the normal cadence while still rate-limited would
-          // just keep re-triggering this — wait out the window it gave us.
+          // Rate limited: wait out the window it gave us.
           statusEl.textContent = `Rate limited — pausing ${retryAfterSec}s before retrying.`;
           pollHandle = setTimeout(poll, retryAfterSec * 1000 + 1000);
           return;
