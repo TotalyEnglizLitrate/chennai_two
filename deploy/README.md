@@ -10,4 +10,3 @@ a reverse proxy to it; `nginx.conf` does both.
 
 Everyone's token and OTP pass through this server, so keep it to people you trust.
 Use nginx rather than `vite preview` for anything public.
-Prefer Cloudflare? See `../worker`.

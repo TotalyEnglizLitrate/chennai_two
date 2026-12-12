@@ -33,12 +33,7 @@ import type {
 export interface ChennaiOneClientOptions {
   /** Default: the real production host this was reverse-engineered against. */
   baseUrl?: string;
-  /**
-   * Headers the real backend expects on every call (see README's "Base URL
-   * and headers" section). x-package/x-rn-version identify the calling app
-   * to the backend; set them to whatever is accurate for your client, not
-   * necessarily the original app's values.
-   */
+  /** Headers the backend expects on every call (see README). Set x-package etc. to values accurate for your client. */
   headers?: Record<string, string>;
   /** Populated after auth/verify; also settable directly if you already have one. */
   token?: string;
@@ -108,8 +103,7 @@ export class ChennaiOneClient {
     try {
       data = text ? JSON.parse(text) : undefined;
     } catch {
-      // Some error responses (e.g. request-body decode failures) come back
-      // as a plain-text message, not JSON.
+      // Some errors come back as plain text, not JSON.
       if (!res.ok) throw new ApiError(res.status, undefined, text || res.statusText);
       throw new ApiError(res.status, undefined, `Non-JSON response: ${text.slice(0, 200)}`);
     }
@@ -137,31 +131,20 @@ export class ChennaiOneClient {
     return this.request("POST", "/auth/logout", {});
   }
 
-  // --- live tracking (the part that was slow/clunky in the RN app) ----
+  // --- live tracking ---
 
   nearbyDrivers(req: NearbyDriversRequest): Promise<NearbyDriversResponse> {
     return this.request("POST", "/nearbyDrivers", req);
   }
 
-  /**
-   * The real way to get every live vehicle on a route: one targeted call,
-   * no area-scanning, no rate-limit risk, and it comes with per-stop ETAs
-   * as a bonus. Found by tracing the app's own "search by bus route
-   * number" flow — nearbyDrivers (area-radius scanning) was a workaround
-   * for not knowing this endpoint existed, not the right tool for this.
-   */
+  /** Every live vehicle on a route in one call, with per-stop ETAs. Preferred over nearbyDrivers area scans. */
   routeServiceability(routeCode: string, legOrder = 0): Promise<RouteServiceabilityResponse> {
     return this.request("POST", "/multimodal/routeServiceability", {
       routeCodes: [{ legOrder, routeCodes: [routeCode] }],
     });
   }
 
-  /**
-   * Point-to-point route search: given two stop codes, the backend itself
-   * works out which routes connect them (`alternateRouteCodes`) — no
-   * routeCodes in the request at all. This is a different flow than
-   * tracking one known route; see web/src/main.ts's "find routes" handler.
-   */
+  /** Routes connecting two stops (`alternateRouteCodes`); the backend works them out, no routeCodes in the request. */
   routesBetweenStops(
     sourceStopCode: string,
     destinationStopCode: string,
@@ -180,11 +163,7 @@ export class ChennaiOneClient {
     });
   }
 
-  /**
-   * Raw pin-to-pin journey search, exactly as the app sends it: each end is
-   * a GPS point plus an address. The backend snaps pins to stops itself.
-   * Note each call creates server-side journeys (journeyId/searchId).
-   */
+  /** Raw pin-to-pin journey search as the app sends it (GPS point + address per end). Creates server-side journeys. */
   multimodalSearch(
     origin: { gps: LatLon; address: MultimodalSearchAddress },
     destination: { gps: LatLon; address: MultimodalSearchAddress },
@@ -207,14 +186,9 @@ export class ChennaiOneClient {
   }
 
   /**
-   * Pin-based start/stop route search, the way the app does it: reverse-
-   * geocode both pins (/maps/getPlaceName), send them to /multimodalSearch,
-   * and collect the Bus legs of the journeys it returns. Needs no local stop
-   * list. Pass `addresses` to skip the two geocode calls.
-   *
-   * Every returned journey is a full trip (walk + bus/metro legs); use
-   * `busLegs` / `routeCodes` to draw routes via frfsRoute(), or `journeys`
-   * for the full itinerary.
+   * Pin-based route search as the app does it: geocode both pins, call
+   * /multimodalSearch, collect the Bus legs. Pass `addresses` to skip the
+   * geocoding. Journeys are full trips; use `busLegs` / `routeCodes` to draw routes.
    */
   async routesBetweenPins(
     start: LatLon,
@@ -262,16 +236,7 @@ export class ChennaiOneClient {
     return { searchId: res.searchId, journeys: res.journeys ?? [], busLegs, routeCodes };
   }
 
-  /**
-   * Points to the app's full offline route master list (bus-number ->
-   * route-code, every direction/variant, city-wide) — a static JSON
-   * snapshot on a CDN, versioned by sha256/publishedAt, not an
-   * api.moving.tech endpoint. Earlier code tried to resolve a bus number by
-   * scanning live nearbyDrivers data for a matching vehicle, which only
-   * worked for routes with a vehicle live nearby right now; this is the
-   * actual, complete source — see web/src/transitData.ts for how it's
-   * fetched and cached.
-   */
+  /** Pointer to the static route-master snapshot on a CDN (versioned by sha256). See web/src/transitData.ts. */
   assetManifest(assetTypes: string[]): Promise<AssetManifestResponse> {
     return this.request("GET", `/assetManifest?assetTypes=${encodeURIComponent(JSON.stringify(assetTypes))}`);
   }
@@ -288,12 +253,11 @@ export class ChennaiOneClient {
     );
   }
 
-  // --- ticket purchase (single bus ticket) ------------------------------
+  // --- ticket purchase (single bus ticket) ---
   //
-  // Money is involved: confirmQuote creates a real booking and payment
-  // order. The user pays on the hosted page in booking.payment.paymentOrder
-  // .payment_links.web — nothing here skips or fakes payment (the spec lists
-  // an `isMockPayment` query flag on confirm; deliberately unsupported).
+  // Real money: confirmQuote creates a booking and payment order, and the user
+  // pays on the hosted page. Nothing here skips payment (the spec's
+  // `isMockPayment` flag is deliberately unsupported).
 
   /** Fares for a boarding/alighting stop pair on one route. Side-effect free apart from a search record. */
   frfsSearch(
@@ -310,11 +274,7 @@ export class ChennaiOneClient {
     return this.request("POST", `/frfs/search${qs}`, body);
   }
 
-  /**
-   * Creates the booking (status PAYMENT_PENDING) and its payment order.
-   * Defaults to buying `quantity` of the quote's first category (ADULT).
-   * The ticket is NOT issued until the user pays.
-   */
+  /** Creates the booking (PAYMENT_PENDING) and payment order; no ticket until paid. Defaults to `quantity` of the first category (ADULT). */
   confirmQuote(quote: FrfsQuote, quantity = quote.quantity): Promise<FrfsBooking> {
     const category = quote.categories[0];
     if (!category) throw new Error("Quote has no fare categories");
@@ -331,11 +291,7 @@ export class ChennaiOneClient {
     return this.request("GET", `/frfs/booking/${bookingId}/status?`);
   }
 
-  /**
-   * The user's booked journeys, newest first (what the app's "My tickets"
-   * shows). Single bus tickets appear as one-leg journeys. Only the first
-   * page is supported: the next-page request params weren't captured.
-   */
+  /** Booked journeys, newest first. Single bus tickets are one-leg journeys. First page only (paging params weren't captured). */
   listJourneys(limit = 5): Promise<JourneyListResponse> {
     return this.request(
       "GET",
@@ -343,17 +299,12 @@ export class ChennaiOneClient {
     );
   }
 
-  // --- multi-leg journey booking (Walk/Metro/Bus... in one purchase) -------
+  // --- multi-leg journey booking ---
   //
-  // Money is involved: confirmJourney creates a real payment order for every
-  // bookable leg at once. The user pays on the hosted page in
-  // orderSdkPayload.payment_links.web; nothing here skips or fakes payment.
+  // Real money: confirmJourney creates one payment order for every bookable
+  // leg, paid on the hosted page.
 
-  /**
-   * Prices a journey from multimodalSearch's `journeys[]` (no body, as the
-   * app sends it). Safe to call repeatedly; it books nothing, but the
-   * returned legs carry the fare categories confirmJourney needs.
-   */
+  /** Prices a journey from multimodalSearch's `journeys[]`; books nothing. The legs carry the fare categories confirmJourney needs. */
   initiateJourney(journeyId: string): Promise<InitiatedJourney> {
     return this.request("POST", `/multimodal/${journeyId}/initiate?`, {});
   }
@@ -389,21 +340,15 @@ export class ChennaiOneClient {
   }
 
   /**
-   * Activates one bus leg's ticket on the vehicle you're boarding. `legOrder`
-   * is the leg's own `order` in the journey (e.g. 1 and 3 for a
-   * Walk,Bus,Walk,Bus,Walk journey — Walk legs take numbers too); each bus
-   * leg has its own ticket and is activated separately.
+   * Activates one bus leg's ticket on the vehicle being boarded. `legOrder` is
+   * the leg's `order` in the journey (Walk legs take numbers too, e.g. 1 and 3
+   * in Walk,Bus,Walk,Bus,Walk); each bus leg is activated separately.
    *
-   * `subLegOrder` defaults to 1. Verified live on both bus legs (orders 1
-   * and 3) of a Walk,Bus,Walk,Bus,Walk journey and on a single-bus journey
-   * (leg 0), so `order/{legOrder}/subleg/1` is the working form; what other
-   * sub-leg values would mean (if anything) is still unknown. IRREVERSIBLE:
-   * the ticket becomes USED, the leg moves to FEEDBACK_PENDING (feedback
-   * wait, not a success flag) and the journey's unifiedQR changes. A
-   * `Success` reply was NOT enough to make the real app show the ticket as
-   * activated once, so don't treat it as proof. The
-   * backend also rejects a vehicle on the wrong route or tier (400, e.g.
-   * VEHICLE_SERVICE_TIER_UNSERVICEABLE).
+   * IRREVERSIBLE: the ticket becomes USED, the leg moves to FEEDBACK_PENDING
+   * (not a success flag) and unifiedQR changes. A `Success` reply alone isn't
+   * proof the app shows it activated. The backend rejects a vehicle on the
+   * wrong route or tier (400, e.g. VEHICLE_SERVICE_TIER_UNSERVICEABLE).
+   * `subLegOrder` defaults to 1, the only value observed.
    */
   activateLeg(
     journeyId: string,

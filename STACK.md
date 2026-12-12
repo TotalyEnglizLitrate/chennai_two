@@ -1,135 +1,44 @@
-# Tech stack: preliminary web client, and the native app after it
+# Stack and findings
 
-Context: the RN app itself feels slow, and specifically the live bus-tracking
-map screen was clunky. The goal here is a quick, honest way to find out how
-much of that is React Native's bridge/re-render overhead vs. the backend's
-own latency, before committing to a native rewrite.
+Vite + TypeScript, no UI framework. The map is Leaflet on OpenStreetMap tiles
+(no API key). `LiveBusLayer` keeps one marker per vehicle and moves it on each
+poll instead of recreating markers. `sdk/` is the typed client, `web/` the UI.
 
-## Why a plain website first
+## Backend findings
 
-A website needs no app-store packaging, no device/emulator loop, and isolates
-the one variable that actually matters for this test: is the UI layer (RN's
-JS↔native bridge, its re-render model) the bottleneck, or is it the network
-round-trips to `api.moving.tech` themselves? If the web app's map is still
-janky, the backend/API shape is the real constraint and a native rewrite
-won't fix it by itself.
+**Reachable from a non-RN client.** The only browser obstacle is the missing
+CORS headers (see `deploy/`). There is no `x-package` / `x-device`
+allowlist: made-up values got normal validation errors. The real bugs were in
+the request shapes: `/auth` requires `merchantId` (`"ANNA_APP"`) and
+`/auth/{authId}/verify` requires `deviceToken` (a per-install UUID despite the
+name, not a push token). Both are required in `sdk/src/types.ts`.
 
-**Stack**: Vite + TypeScript, no UI framework for this prototype (the
-tracking screen is a handful of DOM nodes and a map — React/Solid/Svelte
-would all be fine, but none of them are the bottleneck being tested, so
-leaving one out keeps the comparison cleaner). If the prototype grows past a
-single screen, reach for whichever of those you already know; it won't
-change the finding.
+**Live buses on a route: `routeServiceability`, not `nearbyDrivers`.**
+`POST /multimodal/routeServiceability` with
+`{"routeCodes":[{"legOrder":0,"routeCodes":["205"]}]}` returns every live
+vehicle on the route in one call (`position`, `bearing`, per-stop `eta`). The
+`nearbyDrivers` area scans it replaced missed vehicles and tripped the burst
+rate limit.
 
-**Map**: OpenStreetMap tiles via Leaflet (`web/src/map.ts`) — no API key, no
-Google Cloud setup, so there's zero friction to actually running this.
-This is a deliberate *departure* from the original app, which uses
-`react-native-maps` on top of the Google Maps SDK (confirmed via the
-`com.google.android.geo.API_KEY` entry in the APK's manifest) — the
-"keep the map the same" requirement applies to the eventual native app, not
-necessarily to this quick prototype. Swapping the tile/map provider later is
-a small, isolated change (everything else — stop/vehicle data, polling,
-marker-reuse logic — is provider-agnostic), so this doesn't lock in anything.
+**Bus-number lookup: the static route master snapshot.** Scanning live
+`nearbyDrivers` data failed for routes with no vehicle nearby (e.g. "515B").
+`GET /assetManifest?assetTypes=["PUBLIC_TRANSPORT_DATA"]` points to a snapshot
+on `ny.assets.juspay.in` (versioned by `sha256`/`publishedAt`) with every bus
+number mapped to every route code, one per direction/variant. The manifest
+needs a login token; the snapshot file itself doesn't. The CDN sends no CORS
+headers either. See `web/src/transitData.ts`.
 
-**The one thing actually worth measuring**: `web/src/map.ts`'s
-`LiveBusLayer` keeps one marker per vehicle and moves it (`marker.setLatLng`)
-on each poll instead of clearing and recreating markers. If the original
-app's clunkiness turns out to be literally this — thrashing marker objects on
-every location update — that's a one-line fix, not a rewrite.
+**One bus number can be several different routes.** "19" alone has 9 distinct
+endpoint pairs, not just a forward/reverse pair, so the first match can be the
+wrong route. When a number has more than one variant the UI shows a
+"Direction / branch" picker (`#route-variant`), and live tracking follows only
+the selected variant (merging would mix vehicles from different paths).
 
-## What this prototype already found out: the backend is reachable, the request shapes weren't
-
-`api.moving.tech` has never had a browser client, but it turns out it's not
-doing anything browser-hostile: no CORS issue beyond the expected missing
-header (worked around by `web/vite.config.ts`'s dev proxy), and no
-`x-package`/`x-device` allowlist rejection either — requests with made-up
-values for those got normal, specific validation errors back, not a blanket
-403. The actual bugs found while making login work were in the SDK's request
-shapes, not the backend's tolerance for a non-RN client: `/auth` requires a
-`merchantId` field (`"ANNA_APP"`) that wasn't in the original capture's
-inferred-optional type, and `/auth/{authId}/verify` requires a `deviceToken`
-(just a per-install UUID despite the name, not a real push token) that was
-also wrongly typed as optional. Both are now required in `sdk/src/types.ts`
-and generated/persisted correctly in `web/src/main.ts`.
-
-**Live bus tracking by route: use `routeServiceability`, not `nearbyDrivers`.**
-Earlier iterations of this prototype used `nearbyDrivers` (an area-radius
-scan around a point) to approximate "live buses on route X" — first one
-circle around the route's start point (missed anything further along),
-then several non-overlapping circles spread along the route. Both were
-workarounds for not knowing the right endpoint existed, and the fan-out
-version tripped the backend's burst rate limit. Driving the real app's own
-"search by bus route number" screen and inspecting the capture found
-`POST /multimodal/routeServiceability` — body
-`{"routeCodes":[{"legOrder":0,"routeCodes":["205"]}]}` is sufficient — which
-returns **every live vehicle currently on that route** directly, each with
-`position`, `bearing`, and a full per-stop `eta` array, in one targeted
-call. No scanning, no rate-limit risk. `sdk/src/client.ts`'s
-`routeServiceability()` and `web/src/main.ts`'s polling now use this
-instead; `web/src/geo.ts`'s sampling code was deleted as a result.
-
-**Bus-number lookup: use the static route master snapshot, not a live
-scan.** Some bus numbers (e.g. "515B", "515M") never resolved while others
-("7H", "21G", "570ET") worked fine — not a bug, but a symptom of the
-previous approach (`resolveRouteCodeByShortName`, scanning live
-`nearbyDrivers` data for a matching vehicle): those routes are real, just
-without a live vehicle near the fixed test point at the time. The actual
-fix: `GET /assetManifest?assetTypes=["PUBLIC_TRANSPORT_DATA"]` points to a
-static JSON snapshot (hosted on `ny.assets.juspay.in`, not
-`api.moving.tech`, versioned by `sha256`/`publishedAt`) containing the
-app's **entire offline route master list** — every bus number mapped to
-every route code for it (one per direction/variant; a single number like
-"7H" legitimately has several). No live-presence dependency at all.
-`web/src/transitData.ts` fetches and caches it (~2.7MB, through
-`web/vite.config.ts`'s `/transit-assets` proxy — that CDN has no CORS
-headers either); `sdk/src/client.ts`'s `assetManifest()` wraps the one
-api.moving.tech call needed to find its current URL.
-
-**A bus number can mean several genuinely different routes — don't guess,
-let the user pick.** Stops shown for some bus numbers didn't match the
-route being asked for (e.g. "570ET", "19"), while others ("21G", "570",
-"515") looked fine. Checked the route master snapshot directly: a bus
-number isn't always just a forward/reverse pair of one path — "19" alone
-covers **9 distinct endpoint-pairs** (Thiruporur, Kannagi Nagar, Thyagaraya
-Nagar, Perumbakkam, Adyar, Kelambakkam, M.G.R.Koyambedu, in various
-combinations). Picking the first match (array order, effectively arbitrary)
-would silently show the wrong physical route whenever the variants aren't
-just direction-reversals of each other. Fixed by showing a "Direction /
-branch" picker (`web/index.html`'s `#route-variant` select) whenever a bus
-number has more than one match, labeled with each variant's long name;
-`web/src/main.ts` loads the first by default but switches cleanly (same
-generation-guarding as a route switch) when another is picked. Live
-tracking now follows only the one currently-shown variant, not a merge
-across all of them — merging would mix vehicles from physically different
-paths.
-
-**`/auth` rate limit escalates**: the first violation (retriggering it on
-every page reload while testing login) got a **600s (10 min)** cooldown; a
-further attempt during/soon after that escalated it to **10 hours**. Treat
-it as a backoff that gets much worse on repeat offense, not a flat window —
-don't retry `/auth` to "test if it's cleared yet." `web/src/main.ts` now
-caches the verified token in `localStorage` specifically to avoid re-hitting
-`/auth` on reload; see `cacheToken`/`clearCachedToken` there.
-
-## When/if this becomes a native app
-
-You were clear you want a true native app later, not a WebView wrapper
-(Capacitor/Tauri/etc. would just reintroduce a bridge, the same category of
-overhead RN already has). The plan for that:
-
-- **`openapi.json`** stays the single source of truth for the API contract.
-- **Android**: Kotlin + Jetpack Compose, with Google's **Maps Compose**
-  library (`com.google.maps.android:maps-compose`) — the native Maps SDK,
-  same provider as above, no WebView involved.
-- **iOS**: Swift + SwiftUI, with either the Google Maps iOS SDK (same
-  provider, consistent across platforms) or Apple's native MapKit.
-- Each platform's API client is **generated from `openapi.json`** (e.g. via
-  `openapi-generator`'s Kotlin and Swift5 targets) rather than hand-ported
-  from the TypeScript SDK — nothing JS ships inside either native app. The
-  TypeScript SDK in `sdk/` is for the web prototype only; once the captured
-  schemas stabilize, regenerating the web client from the same spec (instead
-  of hand-maintaining it) would remove the last manual-sync step between all
-  three clients.
+**`/auth` rate limit escalates.** Retriggering it on page reloads got a 600 s
+cooldown; a further attempt soon after escalated to 10 hours. Never retry
+`/auth` to see if it has cleared. The verified token is cached in
+`localStorage` (`cacheToken` / `clearCachedToken` in `web/src/main.ts`) so
+reloads don't hit it.
 
 ## Point-to-point route search
 
@@ -177,7 +86,8 @@ box above.
     cd ../web && npm install
     npm run dev
 
-Log in with a real phone number (same OTP flow as the app, same account).
+Log in with a real phone number (same OTP flow and account as the app). To
+host it, see `deploy/` (nginx).
 
 ### Pin-based start/stop search (how the app does it)
 

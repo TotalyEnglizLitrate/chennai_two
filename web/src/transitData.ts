@@ -5,22 +5,15 @@ export interface RouteVariant {
   longName: string; // e.g. "ISLAND GROUND To KILAMBAKKAM BUS TERMINUS" — shown to let the user pick
 }
 
-// Bump this suffix whenever Cached's shape changes — otherwise an old
-// cache entry under the same key can pass the sha256 check (same server
-// asset) while holding a stale, incompatible shape (this bit once: an
-// earlier version cached plain route-code strings here; reading those back
-// as {code, longName} objects silently produced `undefined` fields with a
-// still-correct array length, which looked like "it mostly works").
+// Bump when Cached's shape changes: an old entry under the same key still passes
+// the sha256 check and would read back with the wrong fields.
 const CACHE_KEY = "chennai-one-web-route-master-v3";
 
 interface Cached {
   sha256: string;
   builtAt: number;
-  // bus number (lowercased) -> every distinct route variant for that
-  // number. A single bus number can legitimately cover several genuinely
-  // different endpoint-pairs, not just a forward/reverse of one path (e.g.
-  // "19" has 9 different destination pairs) — callers must let the user
-  // pick rather than guessing one.
+  // bus number (lowercased) -> route variants. One number can cover genuinely different
+  // routes (e.g. "19" has 9), so callers must let the user pick.
   byShortName: Record<string, RouteVariant[]>;
   stops: StopMasterEntry[];
 }
@@ -43,13 +36,8 @@ export interface RouteMaster {
 }
 
 /**
- * The app's full offline route master list (every bus number -> every
- * route variant for it, plus every stop city-wide) — found via
- * /assetManifest, hosted as a static JSON snapshot on a CDN (not
- * api.moving.tech). This is the real fix for bus-number lookup: it doesn't
- * depend on a vehicle currently being live nearby, unlike the
- * nearbyDrivers-scan approach it replaced (see STACK.md). Cached in
- * localStorage by sha256 since it's ~2.7MB and doesn't change often.
+ * Route master: bus number -> route variants, plus every stop. A CDN snapshot
+ * found via /assetManifest (~2.7MB), cached in localStorage by sha256. See STACK.md.
  */
 export async function loadRouteMaster(client: ChennaiOneClient): Promise<RouteMaster> {
   const manifest = await client.assetManifest(["PUBLIC_TRANSPORT_DATA"]);
@@ -77,9 +65,7 @@ export async function loadRouteMaster(client: ChennaiOneClient): Promise<RouteMa
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify(cached));
   } catch {
-    // localStorage quota exceeded (~2.7MB snapshot, now cached whole) —
-    // fine, just means this session re-fetches next time instead of
-    // hitting the cache.
+    // Quota exceeded: skip caching.
   }
 
   return { lookup: (busNumber) => byShortName[busNumber.trim().toLowerCase()], stops: snapshot.ss };

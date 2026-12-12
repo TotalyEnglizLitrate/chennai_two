@@ -1,4 +1,23 @@
-# Chennai One (in.mobility.cumta 3.7.2) API recon
+# Chennai Two
+
+An unofficial, fast web client for the Chennai One (CUMTA/MTC) bus app, built on
+a reverse-engineered API: live buses, stop-to-stop and pin search, ticket
+buying and activation.
+
+| Path | What |
+| --- | --- |
+| `sdk/` | TypeScript API client |
+| `web/` | The web app (Vite + Leaflet) |
+| `deploy/` | Self-hosting: nginx config |
+| `openapi.json`, `scripts/` | The recovered API spec and the tooling that builds it |
+| `STACK.md` | Findings about how the backend behaves |
+
+    nix develop .#web
+    cd sdk && npm install && npm run build && cd ../web && npm install && npm run dev
+
+Booking charges real money to your Chennai One account.
+
+# API recon: Chennai One (in.mobility.cumta 3.7.2)
 
 Reverse engineering of the CUMTA/MTC "Chennai One" app's API, combining static
 analysis of the decompiled Hermes bundle with real traffic captured from a
@@ -39,13 +58,9 @@ running its own single ticketing system:
   (`POST /rideSearch?enableSyncSearch=true`, a standalone endpoint distinct
   from the journey-planner's own `estimates`) is backed by the open-source
   Namma Yatri ride-hailing network. Its responses include a `quotes` array
-  that only fills in once a real nearby driver accepts the search — in an
-  emulator with no real driver supply nearby, `quotes` and `paymentMethods`
-  stay empty forever and the ride can never actually be booked, which is
-  expected marketplace behavior, not a bug or a gated feature.
-
-Nothing here shares state with anything else: activating a bus ticket has no
-relationship to the Namma Yatri cab-matching flow.
+  that only fills in once a real nearby driver accepts the search, so without
+  driver supply (e.g. in an emulator) `quotes` and `paymentMethods` stay empty
+  and a ride can't be booked.
 
 ## Live traffic capture (emulator)
 
@@ -64,8 +79,8 @@ APK. To capture decrypted traffic:
    `AndroidManifest.xml`'s `<application>` tag.
 3. Remove the one call site `com.pairip.application.Application
    .attachBaseContext` makes to `LicenseClient.checkLicense(...)` — this is
-   the single call that would otherwise close the app. The method was
-   `void`, so removing it is a no-op shim, not a behavior change elsewhere.
+   the single call that would otherwise close the app. The method returns
+   `void`, so removing it changes nothing else.
 4. Optionally, to screenshot otherwise-protected screens (payment, ticket
    activation), neutralize the 4 `addFlags(0x2000)` (`FLAG_SECURE`) call
    sites in `com/screenguard/o.smali` (a bundled `react-native-screen-guard`),

@@ -74,7 +74,7 @@ const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement
         try {
           localStorage.setItem(NOTICE_KEY, "1");
         } catch {
-          // ignore
+          // storage unavailable
         }
       }
       dialog.close();
@@ -290,7 +290,6 @@ document.getElementById("logout")!.addEventListener("click", async () => {
   location.reload();
 });
 
-// With a cached token we start signed in; either way the map loads.
 {
   const cached = localStorage.getItem(TOKEN_KEY);
   if (cached) client.setToken(cached);
@@ -399,7 +398,6 @@ async function startMap() {
   const allStops = new AllStopsLayer(map, stopList, (stop) => selectStop(stop));
   allStops.setVisible(true);
 
-  // Route details are stable per session; cache them.
   const routeCache = new Map<string, RouteDetails>();
 
   // Bumped on every new action; async steps bail if superseded so stale responses can't overwrite newer state.
@@ -606,7 +604,6 @@ async function startMap() {
         statusEl.textContent = "Choose a start stop and a destination stop from the suggestions first.";
         return;
       }
-      // Drop single-route tracking state.
       if (pollHandle) clearTimeout(pollHandle);
       liveBuses.clear();
       stops.setStops([]);
@@ -669,7 +666,6 @@ async function startMap() {
     pins.arm("end");
     collapseForMapTap();
   });
-  /** Leave any route / journey / bus search and return to the idle view. */
   function quitSearch() {
     currentGeneration++; // invalidate any in-flight search/poll
     if (pollHandle) clearTimeout(pollHandle);
@@ -1050,7 +1046,7 @@ async function startMap() {
     // Skip if loaded in the last 30s.
     if (tickets && Date.now() - lastTicketsRefresh > 30_000) void refreshMyTickets();
   }
-  /** Jump to My tickets and force a fresh load (used right after a purchase). */
+  // Right after a purchase: force a fresh load.
   function openTicketsTab() {
     lastTicketsRefresh = 0;
     revealResults(); // lift the phone sheet out of "peek"

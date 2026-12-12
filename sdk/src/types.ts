@@ -1,8 +1,6 @@
 /**
- * Hand-written against the real, captured schemas in ../../openapi.json
- * (search that file for "x-source": "captured traffic" to see the source
- * for each shape below). Only the endpoints needed for the map/tracking/
- * ticket-activation demo are typed; see openapi.json for everything else.
+ * Hand-written from captured traffic; see openapi.json (`x-source: captured
+ * traffic`) for the full schemas. Only the endpoints this client uses are typed.
  */
 
 export interface LatLon {
@@ -21,9 +19,8 @@ export interface AssetManifestResponse {
   }[];
 }
 
-// The route-master snapshot itself (fetched from an asset's `url` above, not
-// from api.moving.tech) — one entry per route *direction/variant*, so one
-// bus number (sN) can legitimately map to several route codes (cd).
+// The route-master snapshot (fetched from an asset's `url`): one entry per route
+// direction, so one bus number (sN) can map to several route codes (cd).
 export interface RouteMasterEntry {
   cd: string; // route code
   sN: string; // bus number / shortName
@@ -48,8 +45,7 @@ export interface RouteMasterSnapshot {
   ss: StopMasterEntry[]; // stops
 }
 
-// POST /maps/getPlaceName — reverse geocode a pin. The app calls this for
-// each dropped pin and feeds the result into multimodalSearch's address.
+// POST /maps/getPlaceName: reverse-geocodes a pin; feeds multimodalSearch's address.
 export interface PlaceAddressComponent {
   longName: string;
   shortName: string;
@@ -65,9 +61,8 @@ export interface PlaceNameResult {
   source: string;
 }
 
-// POST /multimodalSearch — the app's pin-based "from / to" search. Both
-// pins go to the backend as raw GPS plus an address blob; the backend snaps
-// them to stops itself and returns whole journeys (Walk/Bus/Metro/... legs).
+// POST /multimodalSearch: pin-based search. The backend snaps raw GPS + address to
+// stops itself and returns whole journeys.
 export interface MultimodalSearchAddress {
   title: string;
   area: string;
@@ -176,11 +171,10 @@ export interface PinSearchResult {
   routeCodes: string[];
 }
 
-// --- single bus ticket purchase (FRFS) -----------------------------------
-// Flow: frfsSearch -> frfsConfirmQuote (creates a booking in PAYMENT_PENDING
-// and returns a hosted payment page URL) -> user pays there -> poll
-// frfsBookingStatus. Captured traffic only ever reached PAYMENT_PENDING, so
-// only PAYMENT_PENDING -> CONFIRMED has been observed (cancel/refund/expiry states are unknown).
+// --- single bus ticket purchase (FRFS) ---
+// frfsSearch -> frfsConfirmQuote (booking in PAYMENT_PENDING + hosted payment URL) ->
+// user pays -> poll frfsBookingStatus. Only PAYMENT_PENDING -> CONFIRMED was observed;
+// cancel/refund/expiry states are unknown.
 
 export interface Money {
   amount: number;
@@ -188,12 +182,9 @@ export interface Money {
 }
 
 /**
- * Bus service tiers seen in captured traffic. `type` is what the API takes
- * (frfsSearch's serviceTier / newServiceTiers); `name` is the label the app
- * shows (EXECUTIVE is branded "Delux"). Only ORDINARY has ever been sent to
- * /frfs/search in a capture — the others are what live vehicles and
- * getLegTierOptions report, so treat a search with them as unverified and
- * check the returned quote's serviceTierType.
+ * Bus service tiers seen in traffic. `type` is the API value, `name` the app's
+ * label (EXECUTIVE is "Delux"). Only ORDINARY was ever sent to /frfs/search;
+ * treat the others as unverified and check the quote's serviceTierType.
  */
 export const BUS_SERVICE_TIERS = [
   { type: "ORDINARY", name: "Ordinary" },
@@ -295,11 +286,9 @@ export interface FrfsBooking {
 }
 
 // --- multi-leg journey booking (POST /multimodal/{journeyId}/initiate|confirm) ---
-// Flow (from captured traffic): multimodalSearch -> pick a journey ->
-// initiateJourney (empty body; returns per-leg fares and fare categories) ->
-// confirmJourney (one entry per leg; ONE payment order for the whole trip)
-// -> pay on the hosted page -> poll journeyPaymentStatus. Only PENDING was
-// ever captured, so the paid status values are unconfirmed.
+// multimodalSearch -> initiateJourney (per-leg fares/categories) -> confirmJourney
+// (one payment order for the trip) -> pay on the hosted page -> poll
+// journeyPaymentStatus. Only PENDING was captured; paid values are unconfirmed.
 
 export interface InitiatedLeg {
   order: number;
@@ -356,12 +345,10 @@ export interface JourneyPaymentStatus {
   paymentOrder: { status: string; sdkPayload: unknown };
 }
 
-// --- viewing booked tickets (GET /rideBooking/listV2) ----------------------
-// A single bus ticket is a one-leg "journey" (isSingleMode) whose leg has
-// bookingStatus {tag: "FRFSTicket", contents: "ACTIVE"}. After activation
-// (setOnboardedVehicleDetails) the leg moves to {tag: "Feedback", contents:
-// "FEEDBACK_PENDING"}. Shapes from captured traffic; only first-page,
-// all-bus, ordinary-tier data was seen.
+// --- booked tickets (GET /rideBooking/listV2) ---
+// A single bus ticket is a one-leg journey (isSingleMode). Leg state is
+// {FRFSTicket, ACTIVE}, then {Feedback, FEEDBACK_PENDING} after activation.
+// Only first-page, all-bus, ordinary-tier data was seen.
 
 export interface BookedStop {
   code: string;
@@ -518,16 +505,12 @@ export interface NextVehicleDetailsResponse {
   upcomingVehicles: UpcomingVehicle[];
 }
 
-// POST /multimodal/routeServiceability — the real way to get every live
-// vehicle on a route in one call. Confirmed minimal request body works with
-// just routeCodes (no stop codes needed); the rest of the fields appear in
-// capture when the UI also had a trip/stops selected, but aren't required.
+// POST /multimodal/routeServiceability: every live vehicle on a route in one call.
+// routeCodes alone is enough.
 export interface RouteServiceabilityRequest {
-  // Omitted entirely (not even an empty array) for a stop-to-stop search —
-  // captured traffic shows the backend's own UI sends just
-  // {sourceStopCode, destinationStopCode, allowClusteredStops} with no
-  // routeCodes key at all in that case, and returns candidate routes via
-  // alternateRouteCodes instead.
+  // Omitted entirely for stop-to-stop search: the app sends just
+  // {sourceStopCode, destinationStopCode, allowClusteredStops} and gets candidates
+  // back via alternateRouteCodes.
   routeCodes?: { legOrder: number; routeCodes: string[] }[];
   sourceStopCode?: string;
   destinationStopCode?: string;
@@ -577,9 +560,7 @@ export interface ApiError {
   errorPayload: unknown;
 }
 
-// Deliberately loose: the real journey object is large (fare, stops, ticket
-// QR payload, ...) and not all of it matters for this demo. See
-// JourneyInfoResp in openapi.json for the full shape if you need more of it.
+// Deliberately loose: the real journey object is large; see JourneyInfoResp in openapi.json.
 export interface UnifiedQR {
   type: string;
   version: string;
@@ -598,11 +579,9 @@ export interface JourneyInfo {
   /** "Success" on a successful activation (setOnboardedVehicleDetails). */
   result?: string;
   /**
-   * The JSON object the app (most likely) encodes whole as the ticket QR:
-   * a multi-provider envelope whose MTC (bus) entries carry the per-ticket
-   * qrData strings in `ticketData`. Present before and after activation.
-   * A credential: never log or persist. Exact serialization used for the QR
-   * (compact JSON?) is unconfirmed.
+   * Most likely the whole object is the ticket QR: a multi-provider envelope whose
+   * MTC entries carry per-ticket qrData in `ticketData`. A credential: never log or
+   * persist. The exact serialization is unconfirmed.
    */
   unifiedQR?: UnifiedQR | null;
   [key: string]: unknown;

@@ -12,8 +12,7 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },
-      // The static transit-data snapshot (full route master list, found via
-      // /assetManifest) is hosted on this CDN, also with no CORS headers.
+      // Transit-data snapshot CDN, also without CORS headers.
       "/transit-assets": {
         target: "https://ny.assets.juspay.in",
         changeOrigin: true,

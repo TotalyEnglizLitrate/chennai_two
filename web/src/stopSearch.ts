@@ -2,12 +2,7 @@ import type { StopMasterEntry } from "@chennai-one/sdk";
 
 const MAX_SUGGESTIONS = 8;
 
-/**
- * Wires a plain text input to a filtered dropdown of stop names (8200+
- * stops is too many for a native <datalist> to stay responsive/legible).
- * Calls onSelect with the exact stop entry chosen; typing something that
- * doesn't match any suggestion leaves the caller with no selected stop.
- */
+/** Text input + filtered dropdown of stop names (a <datalist> is too slow for 8000+). */
 export function wireStopAutocomplete(
   input: HTMLInputElement,
   suggestionsEl: HTMLElement,

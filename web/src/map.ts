@@ -2,10 +2,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { LatLon, RouteStop, StopMasterEntry } from "@chennai-one/sdk";
 
-// The minimal shape LiveBusLayer needs — both TrackedVehicle (nearbyDrivers)
-// and LiveRouteVehicle (routeServiceability) have these fields, just under
-// different names, so callers map to this instead of the layer caring which
-// source the data came from.
+// Common shape for both vehicle sources (nearbyDrivers, routeServiceability).
 export interface DisplayVehicle {
   vehicleNumber: string;
   position: LatLon;
@@ -24,8 +21,7 @@ export function createMap(elementId: string, center: { lat: number; lon: number 
     updateWhenZooming: false, // don't fetch tiles for the in-between zoom levels of a pinch
     keepBuffer: 3,
   }).addTo(map);
-  // On phones the bottom sheet covers the bottom-right corner, and the OSM
-  // attribution has to stay visible — move it to the top right.
+  // The phone bottom sheet covers the bottom-right; keep the required attribution visible.
   if (window.matchMedia("(max-width: 760px)").matches) map.attributionControl.setPosition("topright");
   return map;
 }
@@ -35,10 +31,8 @@ const stopIcon = L.divIcon({
   iconSize: [10, 10],
 });
 
-// bearing is compass degrees (0 = north, clockwise) — matches a CSS
-// rotate() applied to an upward-pointing arrow directly, no offset needed.
-// Bus numbers run up to 5 characters (e.g. "515ET") — size the box to the
-// label instead of a fixed width, or longer ones get clipped/misaligned.
+// bearing is compass degrees, used as a CSS rotate on an up-pointing arrow.
+// Labels run up to 5 characters ("515ET"), so the box is sized to fit.
 function busIcon(label: string, bearing: number) {
   const width = 20 + label.length * 7;
   return L.divIcon({
@@ -48,12 +42,7 @@ function busIcon(label: string, bearing: number) {
   });
 }
 
-/**
- * Keeps one marker per vehicle number and moves it, instead of clearing and
- * re-creating markers on every poll — the jank/clunkiness in the original
- * app's tracking screen looked like exactly this kind of thrash. This is the
- * main thing actually worth A/B-ing.
- */
+/** One marker per vehicle, moved in place instead of recreated on every poll. */
 export class LiveBusLayer {
   private markers = new Map<string, L.Marker>();
 
@@ -73,13 +62,11 @@ export class LiveBusLayer {
       } else {
         marker.setLatLng(pos); // move, don't recreate
         marker.setTooltipContent(`${v.label} (${v.vehicleNumber})${v.tier ? ` — ${v.tier}` : ""}`);
-        // Rotate the arrow directly instead of swapping the whole icon
-        // (setIcon would tear down and rebuild the marker's DOM node).
+        // Rotate in place; setIcon would rebuild the marker's DOM node.
         const arrow = marker.getElement()?.querySelector<HTMLElement>(".bus-arrow");
         if (arrow) arrow.style.transform = `rotate(${v.bearing}deg)`;
       }
     }
-    // drop markers for vehicles no longer reported
     for (const [num, marker] of this.markers) {
       if (!seen.has(num)) {
         marker.remove();
@@ -88,14 +75,12 @@ export class LiveBusLayer {
     }
   }
 
-  /** Drops every marker — call when switching to a different route. */
   clear() {
     for (const marker of this.markers.values()) marker.remove();
     this.markers.clear();
   }
 }
 
-/** Clears the previous route's stop markers before drawing the new route's. */
 export class StopLayer {
   private markers: L.Marker[] = [];
 
@@ -109,9 +94,7 @@ export class StopLayer {
   }
 }
 
-// Distinct, readable on the light-gray basemap; cycles if there are more
-// candidate routes than colors (rare — routesBetweenStops results are
-// capped well below this length, see main.ts).
+// Readable on the basemap; cycles if there are more routes than colors.
 export const ROUTE_OVERLAY_COLORS = [
   "#e6194b",
   "#3cb44b",
@@ -131,12 +114,7 @@ export interface OverlayRoute {
   stops: RouteStop[];
 }
 
-/**
- * Shows several routes' full paths at once, each in its own color — used by
- * point-to-point search ("what buses go from A to B"), where there can be
- * several genuinely different candidate routes to compare, unlike the
- * single-route live-tracking view.
- */
+/** Several routes' paths at once, one color each (point-to-point search). */
 export class RouteOverlayLayer {
   private layers: L.Layer[] = [];
 
@@ -177,11 +155,7 @@ export class RouteOverlayLayer {
 
 export type PinKind = "start" | "end";
 
-/**
- * The two draggable start/end pins for pin-based route search. Pins are
- * placed by clicking the map while a kind is armed (arm()), and can then be
- * dragged to fine-tune. onChange fires whenever either pin is set or moved.
- */
+/** Draggable start/end pins: arm() one, then click the map to place it. */
 export class PinLayer {
   private markers: Partial<Record<PinKind, L.Marker>> = {};
   private armed: PinKind | null = null;
@@ -202,7 +176,6 @@ export class PinLayer {
     return this.armed !== null;
   }
 
-  /** The next map click places this pin. */
   arm(kind: PinKind) {
     this.armed = kind;
     this.map.getContainer().classList.add("pin-armed");
@@ -238,29 +211,22 @@ export class PinLayer {
   }
 }
 
-// At this zoom and above, stops are drawn individually; below it they are
-// grouped into count bubbles. Grid cell size in screen pixels.
+// Above this zoom stops are individual dots; at or below it they group into count bubbles (cell size in screen px).
 const CLUSTER_MAX_ZOOM = 15;
 const CLUSTER_CELL_PX = 50;
 
 /**
- * Every bus stop city-wide (8000+) — the idle backdrop shown when no route
- * or search is on screen. Zoomed out, stops are grouped by a screen-space
- * grid into count bubbles (click one to zoom in); zoomed in they're small
- * dots on a shared canvas renderer. Only stops inside the padded viewport
- * are processed, so cost tracks what's visible, not the 8000 total.
- * (Hand-rolled instead of leaflet.markercluster to avoid another dependency.)
+ * All bus stops (8000+) as the idle backdrop. Only stops in the padded
+ * viewport are processed. Clustering is hand-rolled to avoid a dependency.
  */
 export class AllStopsLayer {
   private group = L.layerGroup();
   private visible = false;
-  // A padding of 0.5 makes the canvas 4x the viewport's pixels, which is heavy at
-  // phone pixel ratios; 0.2 still covers a normal drag before moveend redraws it.
+  // Padding 0.5 makes the canvas 4x the viewport's pixels, heavy on phones.
   private renderer = L.canvas({ padding: 0.2 });
   private stops: StopMasterEntry[];
   private rebuildBound = () => this.rebuild();
-  // The cluster bubbles are DOM markers; animating ~200 of them through a zoom
-  // is what hitches, so drop them for the animation and rebuild at moveend.
+  // Animating ~200 DOM cluster markers through a zoom hitches; drop them, rebuild at moveend.
   private hideBound = () => this.group.clearLayers();
 
   constructor(
@@ -348,7 +314,7 @@ export class AllStopsLayer {
 
 export type StopRole = "origin" | "destination";
 
-/** Ringed markers for the stops picked as From/To for stop-to-stop search. */
+/** Ringed markers for the From/To stops. */
 export class StopSelectionLayer {
   private markers: Partial<Record<StopRole, L.CircleMarker>> = {};
 
