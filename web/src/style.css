@@ -308,6 +308,38 @@ dialog::backdrop {
   color: var(--muted);
 }
 
+.notice-list {
+  margin: 0 0 0.9rem;
+  padding-left: 1.1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.notice-list li + li {
+  margin-top: 0.5rem;
+}
+
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.8rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+label.check input {
+  width: auto;
+  flex: none;
+  margin: 0;
+  padding: 0;
+}
+
+#demo-notice-ok {
+  width: 100%;
+}
+
 dialog form button.primary {
   width: 100%;
   margin-top: 0.25rem;

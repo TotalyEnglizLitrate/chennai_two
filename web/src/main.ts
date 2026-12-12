@@ -56,6 +56,32 @@ const statusEl = document.getElementById("status")!;
 const loginStatusEl = document.getElementById("login-status")!;
 
 const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement;
+
+// First-visit notice about this being a demo instance that proxies requests.
+{
+  const NOTICE_KEY = "chennai-two-demo-notice-dismissed";
+  const dialog = document.getElementById("demo-notice") as HTMLDialogElement;
+  const hide = document.getElementById("demo-notice-hide") as HTMLInputElement;
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(NOTICE_KEY) === "1";
+  } catch {
+    // storage unavailable: just show it
+  }
+  if (!dismissed) {
+    document.getElementById("demo-notice-ok")!.addEventListener("click", () => {
+      if (hide.checked) {
+        try {
+          localStorage.setItem(NOTICE_KEY, "1");
+        } catch {
+          // ignore
+        }
+      }
+      dialog.close();
+    });
+    dialog.showModal();
+  }
+}
 const loginOpenBtn = document.getElementById("login-open")!;
 const accountSignedInEl = document.getElementById("account-signed-in")!;
 const phoneForm = document.getElementById("phone-form") as HTMLFormElement;
