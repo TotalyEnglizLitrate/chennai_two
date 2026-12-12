@@ -4,14 +4,16 @@ import type { RouteStop, TrackedVehicle } from "@chennai-one/sdk";
 
 export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
   const map = L.map(elementId).setView([center.lat, center.lon], 14);
-  // CARTO's "Positron, no labels" basemap: same OSM data, but a flat,
-  // minimal style with the text/POI clutter stripped out — markers (stops,
-  // buses) stay the focus instead of competing with street/place labels.
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", {
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    maxZoom: 19,
-  }).addTo(map);
+  // Esri's "Light Gray Canvas" basemap: flat, minimal, no text/POI clutter —
+  // and unlike CARTO's basemap tiles, doesn't require an API key. Markers
+  // (stops, buses) stay the focus instead of competing with street labels.
+  L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    {
+      attribution: "Tiles &copy; Esri",
+      maxZoom: 16,
+    },
+  ).addTo(map);
   return map;
 }
 
