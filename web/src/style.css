@@ -62,7 +62,7 @@ h2 {
 }
 
 .brand-icon {
-  color: var(--accent);
+  border-radius: 7px;
 }
 
 .brand-name {
