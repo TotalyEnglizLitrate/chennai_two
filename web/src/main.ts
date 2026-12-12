@@ -1,6 +1,5 @@
 import { ChennaiOneClient } from "@chennai-one/sdk";
-import { loadGoogleMaps } from "./mapsLoader.js";
-import { LiveBusLayer, addStopMarkers } from "./map.js";
+import { createMap, LiveBusLayer, addStopMarkers } from "./map.js";
 
 // Headers the real backend expects alongside `token` (see README's "Base
 // URL and headers" section / openapi.json's header components). The
@@ -21,40 +20,68 @@ const client = new ChennaiOneClient({
 const loginEl = document.getElementById("login")!;
 const appEl = document.getElementById("app")!;
 const statusEl = document.getElementById("status")!;
+const loginStatusEl = document.getElementById("login-status")!;
 
 const phoneForm = document.getElementById("phone-form") as HTMLFormElement;
 const otpForm = document.getElementById("otp-form") as HTMLFormElement;
 let authId: string | undefined;
 
+// The backend requires a "deviceToken" on verify — a per-install UUID, not a
+// real push token. Generate one once and keep it stable across sessions.
+function getDeviceToken(): string {
+  const key = "chennai-one-web-device-token";
+  let token = localStorage.getItem(key);
+  if (!token) {
+    token = crypto.randomUUID();
+    localStorage.setItem(key, token);
+  }
+  return token;
+}
+
+function showLoginError(err: unknown) {
+  // eslint-disable-next-line no-console
+  console.error(err);
+  loginStatusEl.textContent = err instanceof Error ? err.message : String(err);
+}
+
 phoneForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const mobileNumber = (document.getElementById("phone") as HTMLInputElement).value;
-  const info = await client.auth({ mobileNumber, mobileCountryCode: "+91" });
-  authId = info.authId;
-  phoneForm.hidden = true;
-  otpForm.hidden = false;
+  loginStatusEl.textContent = "";
+  try {
+    const mobileNumber = (document.getElementById("phone") as HTMLInputElement).value;
+    const info = await client.auth({
+      mobileNumber,
+      mobileCountryCode: "+91",
+      merchantId: "ANNA_APP",
+    });
+    authId = info.authId;
+    phoneForm.hidden = true;
+    otpForm.hidden = false;
+  } catch (err) {
+    showLoginError(err);
+  }
 });
 
 otpForm.addEventListener("submit", async (e) => {
   e.preventDefault();
+  loginStatusEl.textContent = "";
   if (!authId) return;
-  const otp = (document.getElementById("otp") as HTMLInputElement).value;
-  await client.verifyOtp(authId, { otp });
-  loginEl.hidden = true;
-  appEl.hidden = false;
-  await startMap();
+  try {
+    const otp = (document.getElementById("otp") as HTMLInputElement).value;
+    await client.verifyOtp(authId, { otp, deviceToken: getDeviceToken(), commsConsent: false });
+    loginEl.hidden = true;
+    appEl.hidden = false;
+    await startMap();
+  } catch (err) {
+    showLoginError(err);
+  }
 });
 
 let pollHandle: ReturnType<typeof setTimeout> | undefined;
 
 async function startMap() {
-  const google = await loadGoogleMaps();
-  const center = { lat: 13.0827, lng: 80.2707 }; // Chennai; replace with real geolocation
-  const map = new google.maps.Map(document.getElementById("map")!, {
-    center,
-    zoom: 14,
-    mapId: "CHENNAI_ONE_PRELIM", // required for AdvancedMarkerElement
-  });
+  const center = { lat: 13.0827, lon: 80.2707 }; // Chennai; replace with real geolocation
+  const map = createMap("map", center);
   const liveBuses = new LiveBusLayer(map);
 
   document.getElementById("load-route")!.addEventListener("click", async () => {
@@ -64,7 +91,7 @@ async function startMap() {
     statusEl.textContent = "Loading route...";
     const route = await client.frfsRoute(routeCode);
     addStopMarkers(map, route.stops);
-    map.setCenter({ lat: route.startPoint.lat, lng: route.startPoint.lon });
+    map.setView([route.startPoint.lat, route.startPoint.lon]);
     statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
 
     if (pollHandle) clearTimeout(pollHandle);

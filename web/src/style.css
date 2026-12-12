@@ -20,6 +20,12 @@ body {
   font-size: 0.85rem;
 }
 
+.error {
+  color: #d93025;
+  font-size: 0.85rem;
+  min-height: 1.2em;
+}
+
 #login form {
   display: flex;
   gap: 0.5rem;

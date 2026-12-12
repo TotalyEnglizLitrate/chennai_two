@@ -14,7 +14,8 @@ export interface LatLon {
 export interface AuthRequest {
   mobileNumber: string;
   mobileCountryCode: string;
-  merchantId?: string;
+  /** Required by the backend (not optional) — "ANNA_APP" for Chennai One. */
+  merchantId: string;
   allowBlockedUserLogin?: boolean;
 }
 
@@ -32,7 +33,8 @@ export interface AuthInfo {
 // POST /auth/{authId}/verify
 export interface VerifyOtpRequest {
   otp: string;
-  deviceToken?: string;
+  /** Required by the backend — a per-install UUID identifying this device/browser, not a push token despite the name. */
+  deviceToken: string;
   commsConsent?: boolean;
 }
 

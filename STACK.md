@@ -21,32 +21,36 @@ leaving one out keeps the comparison cleaner). If the prototype grows past a
 single screen, reach for whichever of those you already know; it won't
 change the finding.
 
-**Map**: Google Maps JavaScript API, via `AdvancedMarkerElement` for both the
-bus-stop overlay and live vehicle markers. This matches what's actually in
-the app — `react-native-maps` on Android backs onto the Google Maps SDK (the
-APK has a `com.google.android.geo.API_KEY` entry in its manifest) — so this
-keeps the exact same map engine and rendering model, just called directly
-instead of through RN's native-module bridge. Get your own browser-restricted
-API key; the one embedded in the APK is restricted to that app's package
-name + signing certificate and won't function from a web origin.
+**Map**: OpenStreetMap tiles via Leaflet (`web/src/map.ts`) — no API key, no
+Google Cloud setup, so there's zero friction to actually running this.
+This is a deliberate *departure* from the original app, which uses
+`react-native-maps` on top of the Google Maps SDK (confirmed via the
+`com.google.android.geo.API_KEY` entry in the APK's manifest) — the
+"keep the map the same" requirement applies to the eventual native app, not
+necessarily to this quick prototype. Swapping the tile/map provider later is
+a small, isolated change (everything else — stop/vehicle data, polling,
+marker-reuse logic — is provider-agnostic), so this doesn't lock in anything.
 
 **The one thing actually worth measuring**: `web/src/map.ts`'s
-`LiveBusLayer` keeps one marker per vehicle and moves it (`marker.position =
-...`) on each poll instead of clearing and recreating markers. If the
-original app's clunkiness turns out to be literally this — thrashing marker
-objects on every location update — that's a one-line fix, not a rewrite.
+`LiveBusLayer` keeps one marker per vehicle and moves it (`marker.setLatLng`)
+on each poll instead of clearing and recreating markers. If the original
+app's clunkiness turns out to be literally this — thrashing marker objects on
+every location update — that's a one-line fix, not a rewrite.
 
-## Open question this prototype will actually answer: does the backend allow it?
+## What this prototype already found out: the backend is reachable, the request shapes weren't
 
-`api.moving.tech` has never had a browser client; it may be doing more than
-just checking the `token` header — e.g. validating `x-package`/`x-device`
-against an allowlist, or relying on the RN app never sending an `Origin`
-header the way a browser always will. The dev proxy in `web/vite.config.ts`
-works around CORS for local testing, but if the backend starts 403-ing real
-requests once you try this against a non-emulator origin, that's the actual
-finding: you'd need a thin backend-for-frontend proxying `api.moving.tech`
-server-side (trivial — same shape, just not exposed to CORS/origin checks),
-not a fundamentally different approach.
+`api.moving.tech` has never had a browser client, but it turns out it's not
+doing anything browser-hostile: no CORS issue beyond the expected missing
+header (worked around by `web/vite.config.ts`'s dev proxy), and no
+`x-package`/`x-device` allowlist rejection either — requests with made-up
+values for those got normal, specific validation errors back, not a blanket
+403. The actual bugs found while making login work were in the SDK's request
+shapes, not the backend's tolerance for a non-RN client: `/auth` requires a
+`merchantId` field (`"ANNA_APP"`) that wasn't in the original capture's
+inferred-optional type, and `/auth/{authId}/verify` requires a `deviceToken`
+(just a per-install UUID despite the name, not a real push token) that was
+also wrongly typed as optional. Both are now required in `sdk/src/types.ts`
+and generated/persisted correctly in `web/src/main.ts`.
 
 ## When/if this becomes a native app
 
@@ -73,7 +77,6 @@ overhead RN already has). The plan for that:
     nix develop .#web
     cd sdk && npm install && npm run build
     cd ../web && npm install
-    cp .env.example .env   # fill in your own Google Maps JS API key
     npm run dev
 
 Log in with a real phone number (same OTP flow as the app, same account).

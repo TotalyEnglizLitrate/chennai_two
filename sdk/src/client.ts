@@ -69,7 +69,15 @@ export class ChennaiOneClient {
     });
 
     const text = await res.text();
-    const data = text ? JSON.parse(text) : undefined;
+    let data: any;
+    try {
+      data = text ? JSON.parse(text) : undefined;
+    } catch {
+      // Some error responses (e.g. request-body decode failures) come back
+      // as a plain-text message, not JSON.
+      if (!res.ok) throw new ApiError(res.status, undefined, text || res.statusText);
+      throw new ApiError(res.status, undefined, `Non-JSON response: ${text.slice(0, 200)}`);
+    }
 
     if (!res.ok) {
       throw new ApiError(res.status, data?.errorCode, data?.errorMessage ?? res.statusText);
