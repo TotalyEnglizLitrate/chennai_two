@@ -1,4 +1,4 @@
-import { ChennaiOneClient } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError } from "@chennai-one/sdk";
 import { createMap, LiveBusLayer, addStopMarkers } from "./map.js";
 
 // Headers the real backend expects alongside `token` (see README's "Base
@@ -44,6 +44,33 @@ function showLoginError(err: unknown) {
   loginStatusEl.textContent = err instanceof Error ? err.message : String(err);
 }
 
+// Cache the auth token so a page reload doesn't need a fresh OTP — the
+// backend rate-limits /auth, and re-triggering it on every reload during
+// testing is what caused that.
+const TOKEN_KEY = "chennai-one-web-token";
+
+function cacheToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+function clearCachedToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+// A cached token can be stale (expired, or invalidated by logging in
+// elsewhere) — when a call 401s, drop it and bounce back to a fresh login
+// instead of leaving the app stuck showing stale state.
+function handleIfAuthError(err: unknown): boolean {
+  if (err instanceof ApiError && err.status === 401) {
+    clearCachedToken();
+    appEl.hidden = true;
+    loginEl.hidden = false;
+    showLoginError(err);
+    return true;
+  }
+  return false;
+}
+
 phoneForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   loginStatusEl.textContent = "";
@@ -68,7 +95,12 @@ otpForm.addEventListener("submit", async (e) => {
   if (!authId) return;
   try {
     const otp = (document.getElementById("otp") as HTMLInputElement).value;
-    await client.verifyOtp(authId, { otp, deviceToken: getDeviceToken(), commsConsent: false });
+    const result = await client.verifyOtp(authId, {
+      otp,
+      deviceToken: getDeviceToken(),
+      commsConsent: false,
+    });
+    cacheToken(result.token);
     loginEl.hidden = true;
     appEl.hidden = false;
     await startMap();
@@ -76,6 +108,30 @@ otpForm.addEventListener("submit", async (e) => {
     showLoginError(err);
   }
 });
+
+document.getElementById("logout")!.addEventListener("click", async () => {
+  clearCachedToken();
+  try {
+    await client.logout();
+  } catch {
+    // token may already be stale/expired server-side; the cache is cleared
+    // either way, which is what matters locally.
+  }
+  location.reload();
+});
+
+// Skip the login form entirely if we already have a cached token.
+{
+  const cached = localStorage.getItem(TOKEN_KEY);
+  if (cached) {
+    client.setToken(cached);
+    loginEl.hidden = true;
+    appEl.hidden = false;
+    startMap().catch((err) => {
+      if (!handleIfAuthError(err)) showLoginError(err);
+    });
+  }
+}
 
 let pollHandle: ReturnType<typeof setTimeout> | undefined;
 
@@ -111,7 +167,9 @@ async function startMap() {
       statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
       startPolling(route, routeCode);
     } catch (err) {
-      statusEl.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+      if (!handleIfAuthError(err)) {
+        statusEl.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
     }
   });
 
@@ -130,6 +188,7 @@ async function startMap() {
         liveBuses.update(vehicles);
         statusEl.textContent = `${route.shortName}: ${vehicles.length} live bus(es) on this route.`;
       } catch (err) {
+        if (handleIfAuthError(err)) return; // stop polling, we're logged out
         statusEl.textContent = `Poll failed: ${(err as Error).message}`;
       }
       pollHandle = setTimeout(poll, 5000);
