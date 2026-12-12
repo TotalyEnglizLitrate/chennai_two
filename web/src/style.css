@@ -613,9 +613,18 @@ details.past summary {
 
 /* ---- lists inside the panel ------------------------------------------- */
 
-.suggestions {
+/* The list floats over the content below instead of pushing it down. */
+label:has(> .suggestions) {
   position: relative;
-  z-index: 10;
+}
+
+.suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 2px;
+  z-index: 50;
   background: white;
   border: 1px solid #ddd;
   border-radius: 8px;
@@ -629,6 +638,8 @@ details.past summary {
   width: 100%;
   text-align: left;
   padding: 0.4rem 0.5rem;
+  min-height: 0;
+  white-space: normal;
   border: none;
   border-radius: 0;
   background: none;
