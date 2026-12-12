@@ -166,3 +166,46 @@ body {
   border-radius: 50%;
   flex-shrink: 0;
 }
+
+.pin-buttons {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.pin-marker {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: white;
+  font: 700 0.8rem/24px system-ui, sans-serif;
+  text-align: center;
+  border: 2px solid white;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+
+.pin-start {
+  background: #2e7d32;
+}
+
+.pin-end {
+  background: #c62828;
+}
+
+.pin-armed {
+  cursor: crosshair;
+}
+
+.ticket {
+  border: 1px solid #2e7d32;
+  border-radius: 4px;
+  padding: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.ticket-qr {
+  display: block;
+  margin: 0.5rem auto;
+  background: white;
+}

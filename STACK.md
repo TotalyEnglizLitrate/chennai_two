@@ -171,3 +171,70 @@ box above.
     npm run dev
 
 Log in with a real phone number (same OTP flow as the app, same account).
+
+### Pin-based start/stop search (how the app does it)
+
+The captured traffic shows the app does **not** snap pins to stops on the
+client. For each dropped pin it calls `POST /maps/getPlaceName`
+(`{getBy:{tag:"ByLatLong",contents:{lat,lon}}}`) to get an address, then sends
+both pins (GPS + address) to `POST /multimodalSearch`. The backend snaps to
+stops itself and returns `journeys[]`, each a list of `journeyLegs` (Walk,
+Bus, Metro, ...). Bus legs carry `routeCode`, `fromStationCode` /
+`toStationCode`, and `alternateRouteIds` (+ parallel `alternateShortNames`)
+for other routes serving the same stops.
+
+SDK: `ChennaiOneClient.routesBetweenPins(start, end)` does this and returns
+`{journeys, busLegs, routeCodes}`; `placeName()` and `multimodalSearch()` are
+the raw calls. Caveats: each search creates server-side journeys
+(`journeyId`/`searchId`); it has not been run live (needs a logged-in token),
+so the minimal address fields built from `getPlaceName` are a best guess from
+the captured request shape — if the backend rejects them, pass full
+`addresses` to `routesBetweenPins`.
+
+### Ticket buying (single bus ticket)
+
+From captured traffic: `POST /frfs/search` (from/to stop code + routeCode +
+quantity + serviceTier → `quotes[]` with `quoteId`/price) →
+`POST /frfs/quote/v2/{quoteId}/confirm` (creates the booking in
+`PAYMENT_PENDING` and returns `payment.paymentOrder.payment_links.web`, a
+hosted Juspay payment page) → pay there → `GET /frfs/booking/{id}/status`.
+
+SDK: `frfsSearch()`, `confirmQuote()`, `frfsBookingStatus()`. Web: a "Buy a
+ticket" section appears when one route is loaded (stop pair + quantity →
+"Get fare" → explicit confirm dialog → payment tab → status polling).
+
+Confirmed by one real purchase: `PAYMENT_PENDING` -> `CONFIRMED` (payment
+`SUCCESS`), with `tickets[]` of `{ticketNumber, status: "ACTIVE", description,
+qrData, validTill (~3h), scannedByVehicleNumber, ...}`. `qrData` is a
+comma-separated signed string the app turns into a QR — a credential; the web
+debug logger redacts it. Unknown: cancel/refund/expiry states, how/whether
+this flow uses vehicle-number activation (`scannedByVehicleNumber` is null
+until scanned). The
+spec has an `isMockPayment` query flag on confirm; it is intentionally not
+exposed. Multimodal (multi-leg) journey booking
+(`/multimodal/{id}/initiate` + `/confirm`) and passes are not implemented.
+
+### Viewing and activating tickets
+
+`GET /rideBooking/listV2?limit=N&isPaymentSuccess=true&bookingRequestType="JourneyRequest"`
+lists booked journeys; a single bus ticket is a one-leg `isSingleMode`
+journey (leg `bookingStatus` `FRFSTicket/ACTIVE` before activation,
+`Feedback/FEEDBACK_PENDING` after). Activation is
+`setOnboardedVehicleDetails` with `{vehicleNumber}` at
+`/multimodal/{journeyId}/order/0/subleg/1/...`. Sub-legs most likely index
+the transfer pieces of a multi-mode journey (so `1` = the only one here);
+only single-mode journeys have been seen. Unconfirmed: paging params beyond
+the first page, and multi-leg activation.
+
+Confirmed live: activating a one-bus journey returns the updated journey with
+`result: "Success"` and `journeyStatus: "INPROGRESS"`. Rejected with 400
+`VEHICLE_SERVICE_TIER_UNSERVICEABLE` when the vehicle's tier isn't in the
+ticket's accepted set (e.g. Executive bus, Ordinary ticket).
+
+The ticket QR: every journey (before and after activation; in booking/info,
+listV2, and the activation response) carries `unifiedQR`, a JSON object
+`{type, version, txnId, createdAt, CMRL: [], CRIS: [], MTC: [{bookingId,
+isRoundTrip, ticketData: [<per-ticket qrData string>]}]}`. The app most
+likely renders that whole JSON as the QR (per the owner's recollection; not
+verified on a scanner). `unifiedQRV2` has only been null. It is a credential
+and the debug logger redacts it.

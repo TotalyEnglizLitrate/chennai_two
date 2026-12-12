@@ -1,14 +1,18 @@
-import { ChennaiOneClient, ApiError, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, type BookedJourney, type FrfsQuote, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
   StopLayer,
   RouteOverlayLayer,
+  PinLayer,
+  AllStopsLayer,
   ROUTE_OVERLAY_COLORS,
   type DisplayVehicle,
 } from "./map.js";
 import { loadRouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
+import { logBooking } from "./debugLog.js";
+import QRCode from "qrcode";
 
 // routesBetweenStops' alternateRouteCodes can run long; cap how many we
 // draw/fetch at once so one P2P search doesn't fire dozens of frfsRoute
@@ -176,6 +180,11 @@ async function startMap() {
   });
   statusEl.textContent = "";
 
+  // Idle backdrop: every bus stop, hidden whenever a route or search is
+  // shown (each of those draws its own stops) and restored by "Clear".
+  const allStops = new AllStopsLayer(map, routeMaster.stops);
+  allStops.setVisible(true);
+
   // Route details are stable for the session, so a route already looked up
   // shouldn't re-hit the API.
   const routeCache = new Map<string, RouteDetails>();
@@ -277,6 +286,8 @@ async function startMap() {
       variantLabel.hidden = true;
       routeOverlay.clear();
       routeLegend.innerHTML = "";
+      allStops.setVisible(false);
+      hideTicketSection();
 
       statusEl.textContent = "Searching for routes...";
       const result = await client.routesBetweenStops(originStopCode, destinationStopCode);
@@ -312,6 +323,372 @@ async function startMap() {
     }),
   );
 
+  // --- pin-based route search: drop A/B on the map ----------------------
+  // The app does this server-side (/multimodalSearch snaps pins to stops);
+  // see STACK.md. Results are drawn through the same overlay as the
+  // stop-to-stop search above.
+
+  const findPinBtn = document.getElementById("find-pin-routes") as HTMLButtonElement;
+  const pins = new PinLayer(map, () => {
+    findPinBtn.disabled = !(pins.get("start") && pins.get("end"));
+  });
+  document.getElementById("pick-start")!.addEventListener("click", () => pins.arm("start"));
+  document.getElementById("pick-end")!.addEventListener("click", () => pins.arm("end"));
+  document.getElementById("clear-pins")!.addEventListener("click", () => {
+    // Full reset back to the idle view (all stops, nothing searched).
+    currentGeneration++; // invalidate any in-flight search/poll
+    if (pollHandle) clearTimeout(pollHandle);
+    pins.clear();
+    routeOverlay.clear();
+    routeLegend.innerHTML = "";
+    liveBuses.clear();
+    stops.setStops([]);
+    variantLabel.hidden = true;
+    statusEl.textContent = "";
+    hideTicketSection();
+    allStops.setVisible(true);
+  });
+
+  findPinBtn.addEventListener("click", () =>
+    withGeneration(async (myGeneration) => {
+      const start = pins.get("start");
+      const end = pins.get("end");
+      if (!start || !end) return;
+      if (pollHandle) clearTimeout(pollHandle);
+      liveBuses.clear();
+      stops.setStops([]);
+      variantLabel.hidden = true;
+      routeOverlay.clear();
+      routeLegend.innerHTML = "";
+      allStops.setVisible(false);
+      hideTicketSection();
+
+      statusEl.textContent = "Searching routes between pins...";
+      const result = await client.routesBetweenPins(start, end);
+      if (myGeneration !== currentGeneration) return;
+
+      const codes = result.routeCodes.slice(0, MAX_OVERLAY_ROUTES);
+      if (codes.length === 0) {
+        statusEl.textContent = `No bus routes found between those pins (${result.journeys.length} journey(s) returned, none using a bus).`;
+        return;
+      }
+      const routes = await Promise.all(
+        codes.map(async (code) => {
+          let route = routeCache.get(code);
+          if (!route) {
+            route = await client.frfsRoute(code);
+            routeCache.set(code, route);
+          }
+          return route;
+        }),
+      );
+      if (myGeneration !== currentGeneration) return;
+
+      routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
+      routeLegend.innerHTML = routes
+        .map(
+          (r, i) =>
+            `<div class="legend-item"><span class="legend-swatch" style="background:${ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length]}"></span>${r.shortName}: ${r.longName}</div>`,
+        )
+        .join("");
+      const omitted = result.routeCodes.length - codes.length;
+      statusEl.textContent = `${codes.length} route(s) shown${omitted > 0 ? ` (${omitted} more omitted)` : ""}.`;
+    }),
+  );
+
+  // --- ticket purchase (single bus ticket on the loaded route) -----------
+  // Buying is two deliberate steps: "Get fare" is read-only; "Buy and pay"
+  // asks for confirmation, creates the booking, and opens the backend's
+  // hosted payment page. We never mark anything paid ourselves — we only
+  // poll the booking status the backend reports.
+
+  const ticketEl = document.getElementById("ticket-section")!;
+  const fromSel = document.getElementById("ticket-from") as HTMLSelectElement;
+  const toSel = document.getElementById("ticket-to") as HTMLSelectElement;
+  const qtyInput = document.getElementById("ticket-qty") as HTMLInputElement;
+  const quoteEl = document.getElementById("ticket-quote")!;
+  const priceEl = document.getElementById("ticket-price")!;
+  const ticketStatusEl = document.getElementById("ticket-status")!;
+  const buyBtn = document.getElementById("ticket-buy") as HTMLButtonElement;
+  let ticketRoute: RouteDetails | undefined;
+  let currentQuote: FrfsQuote | undefined;
+  let bookingPollHandle: ReturnType<typeof setTimeout> | undefined;
+
+  function resetQuote() {
+    currentQuote = undefined;
+    quoteEl.hidden = true;
+  }
+
+  function hideTicketSection() {
+    ticketEl.hidden = true;
+    ticketRoute = undefined;
+    resetQuote();
+    if (bookingPollHandle) clearTimeout(bookingPollHandle);
+    ticketStatusEl.textContent = "";
+  }
+
+  function showTicketSection(route: RouteDetails) {
+    if (ticketRoute?.code !== route.code) {
+      if (bookingPollHandle) clearTimeout(bookingPollHandle);
+      ticketStatusEl.textContent = "";
+    }
+    ticketRoute = route;
+    resetQuote();
+    document.getElementById("ticket-route")!.textContent = `— ${route.shortName}`;
+    const ordered = [...route.stops].sort((a, b) => a.sequenceNum - b.sequenceNum);
+    for (const sel of [fromSel, toSel]) {
+      sel.replaceChildren(
+        ...ordered.map((s) => {
+          const opt = document.createElement("option");
+          opt.value = s.code;
+          opt.textContent = s.name; // textContent: stop names come from the API
+          return opt;
+        }),
+      );
+    }
+    toSel.selectedIndex = Math.max(0, ordered.length - 1);
+    ticketEl.hidden = false;
+  }
+
+  for (const el of [fromSel, toSel, qtyInput]) el.addEventListener("change", resetQuote);
+
+  document.getElementById("ticket-fare")!.addEventListener("click", async () => {
+    if (!ticketRoute) return;
+    resetQuote();
+    if (fromSel.value === toSel.value) {
+      ticketStatusEl.textContent = "Pick different boarding and destination stops.";
+      return;
+    }
+    const quantity = Math.min(6, Math.max(1, Math.floor(Number(qtyInput.value) || 1)));
+    ticketStatusEl.textContent = "Getting fare...";
+    try {
+      const res = await client.frfsSearch({
+        fromStationCode: fromSel.value,
+        toStationCode: toSel.value,
+        routeCode: ticketRoute.code,
+        quantity,
+        imeiNumber: getDeviceToken(),
+      });
+      const quote = res.quotes[0];
+      if (!quote) {
+        ticketStatusEl.textContent = "No fare available for that stop pair.";
+        return;
+      }
+      currentQuote = quote;
+      priceEl.textContent = `${quote.serviceTierName}: ${quote.quantity} × ${quote.categories[0]?.categoryName ?? "ticket"} = ₹${quote.price}`;
+      buyBtn.textContent = `Buy and pay ₹${quote.price}`;
+      quoteEl.hidden = false;
+      ticketStatusEl.textContent = "";
+    } catch (err) {
+      if (!handleIfAuthError(err)) ticketStatusEl.textContent = `Fare lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  });
+
+  buyBtn.addEventListener("click", async () => {
+    const quote = currentQuote;
+    if (!quote || !ticketRoute) return;
+    const from = fromSel.selectedOptions[0]?.textContent;
+    const to = toSel.selectedOptions[0]?.textContent;
+    if (!confirm(`Buy ${quote.quantity} ticket(s) on ${ticketRoute.shortName}\n${from} → ${to}\nTotal ₹${quote.price}?\n\nYou'll then be sent to the payment page.`)) return;
+    buyBtn.disabled = true;
+    // Open the tab synchronously from the click so popup blockers allow it.
+    const payTab = window.open("about:blank", "_blank");
+    try {
+      const booking = await client.confirmQuote(quote);
+      logBooking("confirm", booking);
+      const payUrl = booking.payment?.paymentOrder.payment_links.web;
+      if (!payUrl) {
+        payTab?.close();
+        ticketStatusEl.textContent = `Booking ${booking.bookingId} created but no payment link was returned (status ${booking.status}).`;
+        return;
+      }
+      if (payTab) payTab.location.href = payUrl;
+      else window.open(payUrl, "_blank", "noopener");
+      resetQuote();
+      watchBooking(booking.bookingId, Date.now());
+    } catch (err) {
+      payTab?.close();
+      logBooking("confirm-error", { message: err instanceof Error ? err.message : String(err) });
+      if (!handleIfAuthError(err)) ticketStatusEl.textContent = `Purchase failed: ${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      buyBtn.disabled = false;
+    }
+  });
+
+  // Tickets are shown in memory only — never stored. qrData is the QR
+  // payload (a credential), so it isn't displayed as text here.
+  function renderTickets(tickets: FrfsTicket[]) {
+    const list = document.getElementById("ticket-list")!;
+    list.replaceChildren(
+      ...tickets.map((t) => {
+        const div = document.createElement("div");
+        div.className = "ticket";
+        const lines = [
+          t.description,
+          `Ticket ${t.ticketNumber} — ${t.status}`,
+          `Valid till ${new Date(t.validTill).toLocaleTimeString()}`,
+        ];
+        for (const line of lines) {
+          const p = document.createElement("div");
+          p.textContent = line;
+          div.appendChild(p);
+        }
+        return div;
+      }),
+    );
+  }
+
+  // --- my tickets: view + activate ----------------------------------------
+  // Activation binds the ticket to the bus you're boarding and can't be
+  // undone, so it's an explicit, confirmed action. QR payloads are never
+  // rendered as text or logged.
+
+  const myTicketsEl = document.getElementById("my-tickets")!;
+
+  function ticketCard(journey: BookedJourney): HTMLElement | null {
+    const leg = journey.legs[0];
+    const info = leg?.legExtraInfo?.contents;
+    if (!journey.isSingleMode || !leg || !info || leg.travelMode !== "Bus") return null;
+    const state = typeof leg.bookingStatus.contents === "string" ? leg.bookingStatus.contents : "";
+    const active = leg.bookingStatus.tag === "FRFSTicket" && state === "ACTIVE" && journey.journeyStatus !== "EXPIRED";
+
+    const card = document.createElement("div");
+    card.className = "ticket";
+    const line = (text: string) => {
+      const d = document.createElement("div");
+      d.textContent = text; // API strings: textContent only
+      card.appendChild(d);
+    };
+    line(`${info.routeName}`);
+    line(`${info.originStop.name} → ${info.destinationStop.name}`);
+    line(`${info.ticketNo.join(", ")} — ${active ? "not yet activated" : journey.journeyStatus === "EXPIRED" ? "expired" : state.toLowerCase().replace("_", " ")}`);
+    line(`Valid till ${new Date(leg.validTill).toLocaleString()}`);
+
+    // The app's QR is (most likely) the whole unifiedQR JSON object — see
+    // STACK.md. Drawn to a canvas only; the payload is never shown as text,
+    // logged or stored. Hidden once expired.
+    if (journey.unifiedQR && journey.journeyStatus !== "EXPIRED") {
+      const canvas = document.createElement("canvas");
+      canvas.className = "ticket-qr";
+      QRCode.toCanvas(canvas, JSON.stringify(journey.unifiedQR), { width: 220, margin: 2 }).catch(() => canvas.remove());
+      card.appendChild(canvas);
+    }
+
+    if (active) {
+      const input = document.createElement("input");
+      input.placeholder = "Bus number on board, e.g. J1181";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Activate";
+      const result = document.createElement("div");
+      btn.addEventListener("click", async () => {
+        const vehicleNumber = input.value.trim().toUpperCase();
+        if (!vehicleNumber) {
+          result.textContent = "Enter the bus's number first (shown inside the bus).";
+          return;
+        }
+        if (!confirm(`Activate this ticket on bus ${vehicleNumber}?\n\nThis can't be undone — the ticket is tied to that bus.`)) return;
+        btn.disabled = true;
+        try {
+          const res = await client.activateSingleTicket(journey.journeyId, vehicleNumber);
+          logBooking("activate", res);
+          await refreshMyTickets();
+        } catch (err) {
+          btn.disabled = false;
+          if (!handleIfAuthError(err)) result.textContent = `Activation failed: ${err instanceof Error ? err.message : String(err)}`;
+        }
+      });
+      const busesBtn = document.createElement("button");
+      busesBtn.type = "button";
+      busesBtn.textContent = "Show buses on this route";
+      const busList = document.createElement("div");
+      const ticketTier = info.selectedServiceTier?.serviceTierType;
+      busesBtn.addEventListener("click", async () => {
+        busesBtn.disabled = true;
+        busList.textContent = "Looking up live buses...";
+        try {
+          // One call per click (no polling) — routeServiceability is rate limited.
+          const res = await client.routeServiceability(info.routeCode);
+          const vehicles = res.legs.flatMap((l) => l.routeWithLiveVehicles).flatMap((r) => r.liveVehicles);
+          if (vehicles.length === 0) {
+            busList.textContent = "No live buses on this route right now.";
+            return;
+          }
+          // Matching tier first. Other tiers are shown, not hidden: the
+          // backend's accepted-tier list can be wider than an exact match
+          // (e.g. an ORDINARY ticket also accepts NON AC).
+          const sorted = [...vehicles].sort(
+            (a, b) => Number(b.serviceTierType === ticketTier) - Number(a.serviceTierType === ticketTier),
+          );
+          busList.replaceChildren(
+            ...sorted.map((v) => {
+              const b = document.createElement("button");
+              b.type = "button";
+              b.className = "suggestion";
+              const match = ticketTier && v.serviceTierType === ticketTier;
+              b.textContent = `${match ? "✓ " : ""}${v.number} — ${v.serviceTierName ?? v.serviceTierType ?? "unknown tier"}`;
+              b.addEventListener("click", () => (input.value = v.number));
+              return b;
+            }),
+          );
+        } catch (err) {
+          if (!handleIfAuthError(err)) busList.textContent = `Lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+        } finally {
+          busesBtn.disabled = false;
+        }
+      });
+      card.append(busesBtn, busList, input, btn, result);
+    }
+    return card;
+  }
+
+  async function refreshMyTickets() {
+    myTicketsEl.textContent = "Loading...";
+    try {
+      const res = await client.listJourneys(10);
+      const cards = res.list.map((j) => ticketCard(j.contents)).filter((c): c is HTMLElement => c !== null);
+      if (cards.length === 0) {
+        myTicketsEl.textContent = "No bus tickets found.";
+        return;
+      }
+      myTicketsEl.replaceChildren(...cards);
+    } catch (err) {
+      if (!handleIfAuthError(err)) myTicketsEl.textContent = `Failed to load tickets: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+  document.getElementById("my-tickets-refresh")!.addEventListener("click", refreshMyTickets);
+
+  // Poll the booking until it leaves PAYMENT_PENDING (or ~10 min pass).
+  // 5s cadence like the app's own status checks; backs off if rate limited.
+  function watchBooking(bookingId: string, startedAt: number) {
+    if (bookingPollHandle) clearTimeout(bookingPollHandle);
+    const tick = async () => {
+      try {
+        const b = await client.frfsBookingStatus(bookingId);
+        logBooking("status", b);
+        if (b.status !== "PAYMENT_PENDING") {
+          ticketStatusEl.textContent = `Booking ${bookingId}: ${b.status} (${b.tickets.length} ticket(s)). Payment ${b.payment?.status ?? "n/a"}.`;
+          renderTickets(b.tickets);
+          void refreshMyTickets();
+          return;
+        }
+        if (Date.now() - startedAt > 10 * 60_000) {
+          ticketStatusEl.textContent = `Booking ${bookingId} is still awaiting payment — stopped checking.`;
+          return;
+        }
+        ticketStatusEl.textContent = `Booking ${bookingId}: waiting for payment...`;
+        bookingPollHandle = setTimeout(tick, 5000);
+      } catch (err) {
+        if (handleIfAuthError(err)) return;
+        const message = err instanceof Error ? err.message : String(err);
+        const retry = parseRetryAfterSeconds(message);
+        ticketStatusEl.textContent = `Status check failed: ${message}`;
+        if (retry) bookingPollHandle = setTimeout(tick, retry * 1000 + 1000);
+      }
+    };
+    tick();
+  }
+
   async function loadRoute(routeCode: string, myGeneration: number) {
     let route = routeCache.get(routeCode);
     if (!route) {
@@ -322,9 +699,11 @@ async function startMap() {
 
     routeOverlay.clear();
     routeLegend.innerHTML = "";
+    allStops.setVisible(false);
     stops.setStops(route.stops);
     map.setView([route.startPoint.lat, route.startPoint.lon]);
     statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
+    showTicketSection(route);
     startPolling(route, routeCode, myGeneration);
   }
 
@@ -350,6 +729,7 @@ async function startMap() {
             position: v.position,
             bearing: v.bearing,
             label: route.shortName,
+            tier: v.serviceTierName,
           }));
         liveBuses.update(vehicles);
         statusEl.textContent = `${route.shortName}: ${vehicles.length} live bus(es) on this route.`;

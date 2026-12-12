@@ -46,7 +46,34 @@
           <div id="destination-suggestions" class="suggestions" hidden></div>
         </label>
         <button id="find-routes">Find routes</button>
+        <hr />
+        <h3>Find routes between two map pins</h3>
+        <div class="pin-buttons">
+          <button id="pick-start" type="button">Set start (A)</button>
+          <button id="pick-end" type="button">Set end (B)</button>
+          <button id="clear-pins" type="button">Clear</button>
+        </div>
+        <p class="hint">Click a button, then click the map. Drag a pin to adjust.</p>
+        <button id="find-pin-routes" disabled>Find routes between pins</button>
         <div id="route-legend"></div>
+        <div id="ticket-section" hidden>
+          <hr />
+          <h3>Buy a ticket <span id="ticket-route"></span></h3>
+          <label>Board at <select id="ticket-from"></select></label>
+          <label>Get off at <select id="ticket-to"></select></label>
+          <label>Tickets <input id="ticket-qty" type="number" min="1" max="6" value="1" /></label>
+          <button id="ticket-fare" type="button">Get fare</button>
+          <div id="ticket-quote" hidden>
+            <p id="ticket-price"></p>
+            <button id="ticket-buy" type="button">Buy and pay</button>
+          </div>
+          <p id="ticket-status" class="hint"></p>
+          <div id="ticket-list"></div>
+        </div>
+        <hr />
+        <h3>My tickets</h3>
+        <button id="my-tickets-refresh" type="button">Show my tickets</button>
+        <div id="my-tickets"></div>
         <button id="logout" type="button">Log out</button>
         <div id="status"></div>
       </div>

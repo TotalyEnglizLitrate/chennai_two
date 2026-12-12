@@ -2,7 +2,20 @@ import type {
   AssetManifestResponse,
   AuthInfo,
   AuthRequest,
+  FrfsBooking,
+  FrfsConfirmQuoteRequest,
+  FrfsQuote,
+  FrfsSearchRequest,
+  FrfsSearchResponse,
   JourneyInfo,
+  JourneyListResponse,
+  LatLon,
+  MultimodalSearchAddress,
+  MultimodalSearchRequest,
+  MultimodalSearchResponse,
+  PinSearchBusLeg,
+  PinSearchResult,
+  PlaceNameResult,
   NearbyDriversRequest,
   NearbyDriversResponse,
   NextVehicleDetailsResponse,
@@ -25,6 +38,22 @@ export interface ChennaiOneClientOptions {
   headers?: Record<string, string>;
   /** Populated after auth/verify; also settable directly if you already have one. */
   token?: string;
+}
+
+function addressFromPlace(place: PlaceNameResult | undefined): MultimodalSearchAddress {
+  const part = (type: string) =>
+    place?.addressComponents.find((c) => c.types.includes(type))?.longName ?? "";
+  return {
+    title: part("street_number") || place?.formattedAddress.split(",")[0] || "",
+    area: part("route"),
+    areaCode: part("postal_code"),
+    city: part("locality"),
+    state: part("administrative_area_level_1"),
+    country: part("country"),
+    placeId: place?.placeId,
+    extras: "",
+    instructions: "",
+  };
 }
 
 export class ApiError extends Error {
@@ -140,6 +169,95 @@ export class ChennaiOneClient {
     });
   }
 
+  /** Reverse-geocode a pin (what the app does for every dropped pin). */
+  placeName(pin: LatLon): Promise<PlaceNameResult[]> {
+    return this.request("POST", "/maps/getPlaceName", {
+      getBy: { tag: "ByLatLong", contents: { lat: pin.lat, lon: pin.lon } },
+    });
+  }
+
+  /**
+   * Raw pin-to-pin journey search, exactly as the app sends it: each end is
+   * a GPS point plus an address. The backend snaps pins to stops itself.
+   * Note each call creates server-side journeys (journeyId/searchId).
+   */
+  multimodalSearch(
+    origin: { gps: LatLon; address: MultimodalSearchAddress },
+    destination: { gps: LatLon; address: MultimodalSearchAddress },
+  ): Promise<MultimodalSearchResponse> {
+    const body: MultimodalSearchRequest = {
+      contents: {
+        origin,
+        destination,
+        isSourceManuallyMoved: false,
+        isDestinationManuallyMoved: false,
+        isReallocationEnabled: true,
+        isSpecialLocation: false,
+        stops: [],
+        sessionToken: crypto.randomUUID(),
+        quotesUnifiedFlow: true,
+      },
+      fareProductType: "ONE_WAY",
+    };
+    return this.request("POST", "/multimodalSearch", body);
+  }
+
+  /**
+   * Pin-based start/stop route search, the way the app does it: reverse-
+   * geocode both pins (/maps/getPlaceName), send them to /multimodalSearch,
+   * and collect the Bus legs of the journeys it returns. Needs no local stop
+   * list. Pass `addresses` to skip the two geocode calls.
+   *
+   * Every returned journey is a full trip (walk + bus/metro legs); use
+   * `busLegs` / `routeCodes` to draw routes via frfsRoute(), or `journeys`
+   * for the full itinerary.
+   */
+  async routesBetweenPins(
+    start: LatLon,
+    end: LatLon,
+    addresses?: { start: MultimodalSearchAddress; end: MultimodalSearchAddress },
+  ): Promise<PinSearchResult> {
+    const [from, to] = addresses
+      ? [addresses.start, addresses.end]
+      : await Promise.all([this.placeName(start), this.placeName(end)]).then(([a, b]) => [
+          addressFromPlace(a[0]),
+          addressFromPlace(b[0]),
+        ]);
+
+    const res = await this.multimodalSearch(
+      { gps: start, address: from },
+      { gps: end, address: to },
+    );
+
+    const busLegs: PinSearchBusLeg[] = [];
+    const routeCodes: string[] = [];
+    const addCode = (c: string | null | undefined) => {
+      if (c && !routeCodes.includes(c)) routeCodes.push(c);
+    };
+    for (const journey of res.journeys ?? []) {
+      for (const leg of journey.journeyLegs) {
+        if (leg.journeyMode !== "Bus") continue;
+        for (const d of leg.routeDetails) {
+          if (!d.routeCode || !d.fromStationCode || !d.toStationCode) continue;
+          addCode(d.routeCode);
+          d.alternateRouteIds.forEach(addCode);
+          if (busLegs.some((b) => b.routeCode === d.routeCode && b.fromStationCode === d.fromStationCode && b.toStationCode === d.toStationCode)) continue;
+          busLegs.push({
+            journeyId: journey.journeyId,
+            routeCode: d.routeCode,
+            alternateRouteCodes: d.alternateRouteIds,
+            shortName: d.alternateShortNames[0] ?? d.color ?? d.routeCode,
+            fromStationCode: d.fromStationCode,
+            toStationCode: d.toStationCode,
+            fromStationLatLong: d.fromStationLatLong,
+            toStationLatLong: d.toStationLatLong,
+          });
+        }
+      }
+    }
+    return { searchId: res.searchId, journeys: res.journeys ?? [], busLegs, routeCodes };
+  }
+
   /**
    * Points to the app's full offline route master list (bus-number ->
    * route-code, every direction/variant, city-wide) — a static JSON
@@ -166,10 +284,79 @@ export class ChennaiOneClient {
     );
   }
 
+  // --- ticket purchase (single bus ticket) ------------------------------
+  //
+  // Money is involved: confirmQuote creates a real booking and payment
+  // order. The user pays on the hosted page in booking.payment.paymentOrder
+  // .payment_links.web — nothing here skips or fakes payment (the spec lists
+  // an `isMockPayment` query flag on confirm; deliberately unsupported).
+
+  /** Fares for a boarding/alighting stop pair on one route. Side-effect free apart from a search record. */
+  frfsSearch(
+    req: Omit<FrfsSearchRequest, "platformType" | "quantity" | "serviceTier"> &
+      Partial<Pick<FrfsSearchRequest, "quantity" | "serviceTier">>,
+  ): Promise<FrfsSearchResponse> {
+    const body: FrfsSearchRequest = {
+      quantity: 1,
+      serviceTier: "ORDINARY",
+      platformType: "MULTIMODAL",
+      ...req,
+    };
+    const qs = `?vehicleType=%22BUS%22&newServiceTiers=${encodeURIComponent(JSON.stringify([body.serviceTier]))}&`;
+    return this.request("POST", `/frfs/search${qs}`, body);
+  }
+
+  /**
+   * Creates the booking (status PAYMENT_PENDING) and its payment order.
+   * Defaults to buying `quantity` of the quote's first category (ADULT).
+   * The ticket is NOT issued until the user pays.
+   */
+  confirmQuote(quote: FrfsQuote, quantity = quote.quantity): Promise<FrfsBooking> {
+    const category = quote.categories[0];
+    if (!category) throw new Error("Quote has no fare categories");
+    const body: FrfsConfirmQuoteRequest = {
+      ticketQuantity: quantity,
+      offered: [{ quoteCategoryId: category.categoryId, quantity }],
+      enableOffer: true,
+      isSpotBooking: false,
+    };
+    return this.request("POST", `/frfs/quote/v2/${quote.quoteId}/confirm?`, body);
+  }
+
+  frfsBookingStatus(bookingId: string): Promise<FrfsBooking> {
+    return this.request("GET", `/frfs/booking/${bookingId}/status?`);
+  }
+
+  /**
+   * The user's booked journeys, newest first (what the app's "My tickets"
+   * shows). Single bus tickets appear as one-leg journeys. Only the first
+   * page is supported: the next-page request params weren't captured.
+   */
+  listJourneys(limit = 5): Promise<JourneyListResponse> {
+    return this.request(
+      "GET",
+      `/rideBooking/listV2?limit=${limit}&isPaymentSuccess=true&bookingRequestType=%22JourneyRequest%22&`,
+    );
+  }
+
   // --- ticket activation ("Bus OTP" == the vehicle's own plate number) -
 
   bookingInfo(journeyId: string): Promise<JourneyInfo> {
     return this.request("GET", `/multimodal/${journeyId}/booking/info?`);
+  }
+
+  /**
+   * Activates the ticket of a single-mode (one-bus) journey on the vehicle
+   * you're boarding: leg 0, sub-leg 1. Sub-legs most likely index the
+   * pieces of a journey with transfers between modes, so 1 is just the only
+   * one here; this has only been observed on single-mode journeys, and
+   * multi-leg journeys should go through activateTicket() with the right
+   * (legOrder, subLegOrder) instead. Not reversible: the leg moves to FEEDBACK_PENDING. The backend rejects a
+   * vehicle on the wrong route or service tier (400, e.g.
+   * VEHICLE_SERVICE_TIER_UNSERVICEABLE).
+   */
+  activateSingleTicket(journeyId: string, vehicleNumber: string): Promise<JourneyInfo> {
+    return this.activateTicket(journeyId, 0, 1, { vehicleNumber });
   }
 
   activateTicket(

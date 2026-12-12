@@ -48,6 +48,295 @@ export interface RouteMasterSnapshot {
   ss: StopMasterEntry[]; // stops
 }
 
+// POST /maps/getPlaceName — reverse geocode a pin. The app calls this for
+// each dropped pin and feeds the result into multimodalSearch's address.
+export interface PlaceAddressComponent {
+  longName: string;
+  shortName: string;
+  types: string[]; // e.g. "street_number", "route", "locality", "postal_code"
+}
+
+export interface PlaceNameResult {
+  addressComponents: PlaceAddressComponent[];
+  formattedAddress: string;
+  location: LatLon;
+  placeId: string;
+  plusCode?: string;
+  source: string;
+}
+
+// POST /multimodalSearch — the app's pin-based "from / to" search. Both
+// pins go to the backend as raw GPS plus an address blob; the backend snaps
+// them to stops itself and returns whole journeys (Walk/Bus/Metro/... legs).
+export interface MultimodalSearchAddress {
+  title: string;
+  area: string;
+  areaCode: string;
+  city: string;
+  state: string;
+  country: string;
+  placeId?: string;
+  door?: string;
+  street?: string;
+  extras: string;
+  instructions: string;
+}
+
+export interface MultimodalSearchLocation {
+  address: MultimodalSearchAddress;
+  gps: LatLon;
+}
+
+export interface MultimodalSearchRequest {
+  contents: {
+    origin: MultimodalSearchLocation;
+    destination: MultimodalSearchLocation;
+    isSourceManuallyMoved: boolean;
+    isDestinationManuallyMoved: boolean;
+    isReallocationEnabled: boolean;
+    isSpecialLocation: boolean;
+    stops: unknown[];
+    sessionToken: string;
+    quotesUnifiedFlow: boolean;
+  };
+  fareProductType: "ONE_WAY";
+}
+
+export interface JourneyLegRouteDetail {
+  routeCode: string | null; // null on Walk legs
+  alternateRouteIds: string[]; // other route codes serving the same stops
+  alternateShortNames: string[]; // bus numbers, parallel to alternateRouteIds
+  fromStationCode: string | null;
+  toStationCode: string | null;
+  fromStationLatLong: LatLon;
+  toStationLatLong: LatLon;
+  color: string | null;
+  colorCode: string | null;
+}
+
+export interface JourneyLeg {
+  journeyLegId: string;
+  journeyLegOrder: number;
+  journeyMode: "Walk" | "Bus" | "Metro" | "Subway" | (string & {});
+  duration: number; // seconds
+  distance: { unit: string; value: number };
+  estimatedMinFare: number;
+  estimatedMaxFare: number;
+  fromLatLong: LatLon;
+  toLatLong: LatLon;
+  fromStationCode: string | null;
+  toStationCode: string | null;
+  routeDetails: JourneyLegRouteDetail[];
+}
+
+export interface Journey {
+  journeyId: string;
+  duration: number; // seconds
+  distance: { unit: string; value: number };
+  startTime: string;
+  endTime: string;
+  modes: string[];
+  journeyLegs: JourneyLeg[];
+  totalMinFare: number;
+  totalMaxFare: number;
+  relevanceScore: number;
+}
+
+export interface MultimodalSearchResponse {
+  searchId: string;
+  searchExpiry: string;
+  journeys: Journey[];
+  firstJourney: Journey;
+  firstJourneyInfo: unknown;
+  viaRoutes: unknown[];
+  multimodalWarning: unknown;
+  showMultimodalWarning: boolean;
+  crisSdkToken: string | null;
+}
+
+/** A single bus leg pulled out of a journey by routesBetweenPins(). */
+export interface PinSearchBusLeg {
+  journeyId: string;
+  routeCode: string;
+  /** Other route codes the backend says serve the same boarding/alighting stops. */
+  alternateRouteCodes: string[];
+  shortName: string;
+  fromStationCode: string;
+  toStationCode: string;
+  fromStationLatLong: LatLon;
+  toStationLatLong: LatLon;
+}
+
+export interface PinSearchResult {
+  searchId: string;
+  journeys: Journey[];
+  /** De-duplicated bus legs across all journeys (primary routeCode only). */
+  busLegs: PinSearchBusLeg[];
+  /** Every distinct bus route code found, primary + alternates, in order seen. */
+  routeCodes: string[];
+}
+
+// --- single bus ticket purchase (FRFS) -----------------------------------
+// Flow: frfsSearch -> frfsConfirmQuote (creates a booking in PAYMENT_PENDING
+// and returns a hosted payment page URL) -> user pays there -> poll
+// frfsBookingStatus. Captured traffic only ever reached PAYMENT_PENDING, so
+// only PAYMENT_PENDING -> CONFIRMED has been observed (cancel/refund/expiry states are unknown).
+
+export interface Money {
+  amount: number;
+  currency: string; // "INR"
+}
+
+export interface FrfsSearchRequest {
+  fromStationCode: string;
+  toStationCode: string;
+  routeCode: string;
+  quantity: number;
+  serviceTier: string; // e.g. "ORDINARY"
+  platformType: "MULTIMODAL";
+  /** Per-install device id the app sends (named imeiNumber by the backend). */
+  imeiNumber: string;
+}
+
+export interface FrfsQuoteCategory {
+  categoryId: string;
+  categoryName: string; // e.g. "ADULT"
+  categoryPrice: Money;
+  categoryOfferedPrice: Money;
+  categorySelectedQuantity: number;
+}
+
+export interface FrfsQuote {
+  quoteId: string;
+  routeCode: string;
+  price: number;
+  priceWithCurrency: Money;
+  quantity: number;
+  serviceTierName: string;
+  serviceTierType: string;
+  vehicleType: string;
+  validTill: string;
+  categories: FrfsQuoteCategory[];
+}
+
+export interface FrfsSearchResponse {
+  searchId: string;
+  quotes: FrfsQuote[];
+}
+
+export interface FrfsConfirmQuoteRequest {
+  ticketQuantity: number;
+  offered: { quoteCategoryId: string; quantity: number }[];
+  enableOffer: boolean;
+  isSpotBooking: boolean;
+}
+
+/** Confirmed from a paid booking (CONFIRMED / payment SUCCESS). */
+export interface FrfsTicket {
+  ticketNumber: string;
+  /** e.g. "ACTIVE" (only state seen so far). */
+  status: string;
+  /** Human-readable, e.g. "ROUTE: <n> | FROM: <stop> | TO: <stop>". */
+  description: string;
+  /**
+   * Comma-separated string (signature + ticket fields) that the app encodes
+   * as the ticket's QR code. Treat as a credential: never log or persist it.
+   */
+  qrData: string;
+  qrEncoding: string | null;
+  createdAt: string;
+  validTill: string; // ~3h after purchase in the one capture
+  isReturnTicket: boolean | null;
+  scannedByVehicleNumber: string | null;
+}
+
+export interface FrfsBooking {
+  bookingId: string;
+  /** Seen: "PAYMENT_PENDING" -> "CONFIRMED" (after payment SUCCESS). */
+  status: string;
+  price: number;
+  priceWithCurrency: Money;
+  quantity: number;
+  vehicleType: string;
+  validTill: string;
+  /** Empty until paid; "CONFIRMED" bookings carry their tickets here. */
+  tickets: FrfsTicket[];
+  payment: {
+    status: string; // "NEW" until paid
+    transactionId: string | null;
+    paymentOrder: {
+      order_id: string;
+      status: string;
+      /** `web` is a hosted payment page the user completes in a browser. */
+      payment_links: {
+        web: string | null;
+        mobile: string | null;
+        deep_link: string | null;
+        iframe: string | null;
+      };
+    };
+  } | null;
+}
+
+// --- viewing booked tickets (GET /rideBooking/listV2) ----------------------
+// A single bus ticket is a one-leg "journey" (isSingleMode) whose leg has
+// bookingStatus {tag: "FRFSTicket", contents: "ACTIVE"}. After activation
+// (setOnboardedVehicleDetails) the leg moves to {tag: "Feedback", contents:
+// "FEEDBACK_PENDING"}. Shapes from captured traffic; only first-page,
+// all-bus, ordinary-tier data was seen.
+
+export interface BookedStop {
+  code: string;
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface BookedLeg {
+  order: number;
+  travelMode: string; // "Bus", ...
+  /** e.g. {tag:"FRFSTicket",contents:"ACTIVE"} or {tag:"Feedback",contents:"FEEDBACK_PENDING"} */
+  bookingStatus: { tag: string; contents: unknown };
+  validTill: string;
+  legExtraInfo: {
+    contents: {
+      bookingId: string;
+      routeCode: string;
+      routeName: string;
+      originStop: BookedStop;
+      destinationStop: BookedStop;
+      adultTicketQuantity: number;
+      /** QR payload strings — credentials; never log or persist. */
+      tickets: string[];
+      ticketNo: string[];
+      ticketValidity: string[];
+      fleetNo: string | null;
+      /** The tier the ticket was bought for; activation only works on a matching bus. */
+      selectedServiceTier: { serviceTierType: string; serviceTierName: string } | null;
+    };
+  } | null;
+}
+
+export interface BookedJourney {
+  journeyId: string;
+  /** Seen: "INPROGRESS", "EXPIRED". */
+  journeyStatus: string;
+  isSingleMode: boolean;
+  startTime: string;
+  endTime: string;
+  legs: BookedLeg[];
+  /** The ticket QR content; see UnifiedQR. A credential. */
+  unifiedQR?: UnifiedQR | null;
+}
+
+export interface JourneyListResponse {
+  list: { tag: string; contents: BookedJourney }[];
+  hasMoreData: boolean;
+  /** Paging cursors the server returns; the request-side parameter names are unconfirmed. */
+  journeyOffset: number | null;
+  bookingOffset: number | null;
+}
+
 // POST /auth
 export interface AuthRequest {
   mobileNumber: string;
@@ -213,10 +502,30 @@ export interface ApiError {
 // Deliberately loose: the real journey object is large (fare, stops, ticket
 // QR payload, ...) and not all of it matters for this demo. See
 // JourneyInfoResp in openapi.json for the full shape if you need more of it.
+export interface UnifiedQR {
+  type: string;
+  version: string;
+  txnId: string;
+  createdAt: string;
+  CMRL: unknown[]; // metro
+  CRIS: unknown[]; // suburban rail
+  MTC: { bookingId: string; isRoundTrip: boolean; ticketData: string[] }[]; // bus
+}
+
 export interface JourneyInfo {
   journeyId: string;
   journeyStatus: string;
   legs: unknown[];
-  totalFare: { amount: number; currency: string };
+  totalFare?: { amount: number; currency: string };
+  /** "Success" on a successful activation (setOnboardedVehicleDetails). */
+  result?: string;
+  /**
+   * The JSON object the app (most likely) encodes whole as the ticket QR:
+   * a multi-provider envelope whose MTC (bus) entries carry the per-ticket
+   * qrData strings in `ticketData`. Present before and after activation.
+   * A credential: never log or persist. Exact serialization used for the QR
+   * (compact JSON?) is unconfirmed.
+   */
+  unifiedQR?: UnifiedQR | null;
   [key: string]: unknown;
 }

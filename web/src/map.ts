@@ -1,6 +1,6 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { LatLon, RouteStop } from "@chennai-one/sdk";
+import type { LatLon, RouteStop, StopMasterEntry } from "@chennai-one/sdk";
 
 // The minimal shape LiveBusLayer needs — both TrackedVehicle (nearbyDrivers)
 // and LiveRouteVehicle (routeServiceability) have these fields, just under
@@ -11,6 +11,8 @@ export interface DisplayVehicle {
   position: LatLon;
   bearing: number;
   label: string;
+  /** e.g. "Ordinary" / "Executive" — shown in the tooltip. */
+  tier?: string | null;
 }
 
 export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
@@ -65,11 +67,12 @@ export class LiveBusLayer {
       let marker = this.markers.get(v.vehicleNumber);
       if (!marker) {
         marker = L.marker(pos, { icon: busIcon(v.label, v.bearing) })
-          .bindTooltip(`${v.label} (${v.vehicleNumber})`)
+          .bindTooltip(`${v.label} (${v.vehicleNumber})${v.tier ? ` — ${v.tier}` : ""}`)
           .addTo(this.map);
         this.markers.set(v.vehicleNumber, marker);
       } else {
         marker.setLatLng(pos); // move, don't recreate
+        marker.setTooltipContent(`${v.label} (${v.vehicleNumber})${v.tier ? ` — ${v.tier}` : ""}`);
         // Rotate the arrow directly instead of swapping the whole icon
         // (setIcon would tear down and rebuild the marker's DOM node).
         const arrow = marker.getElement()?.querySelector<HTMLElement>(".bus-arrow");
@@ -169,5 +172,101 @@ export class RouteOverlayLayer {
   clear() {
     for (const layer of this.layers) layer.remove();
     this.layers = [];
+  }
+}
+
+export type PinKind = "start" | "end";
+
+/**
+ * The two draggable start/end pins for pin-based route search. Pins are
+ * placed by clicking the map while a kind is armed (arm()), and can then be
+ * dragged to fine-tune. onChange fires whenever either pin is set or moved.
+ */
+export class PinLayer {
+  private markers: Partial<Record<PinKind, L.Marker>> = {};
+  private armed: PinKind | null = null;
+
+  constructor(
+    private map: L.Map,
+    private onChange: () => void,
+  ) {
+    map.on("click", (e: L.LeafletMouseEvent) => {
+      if (!this.armed) return;
+      this.set(this.armed, { lat: e.latlng.lat, lon: e.latlng.lng });
+      this.armed = null;
+      map.getContainer().classList.remove("pin-armed");
+    });
+  }
+
+  /** The next map click places this pin. */
+  arm(kind: PinKind) {
+    this.armed = kind;
+    this.map.getContainer().classList.add("pin-armed");
+  }
+
+  set(kind: PinKind, pos: LatLon) {
+    this.markers[kind]?.remove();
+    const marker = L.marker([pos.lat, pos.lon], {
+      draggable: true,
+      icon: L.divIcon({
+        className: `pin-marker pin-${kind}`,
+        html: kind === "start" ? "A" : "B",
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      }),
+    }).addTo(this.map);
+    marker.on("dragend", () => this.onChange());
+    this.markers[kind] = marker;
+    this.onChange();
+  }
+
+  get(kind: PinKind): LatLon | undefined {
+    const ll = this.markers[kind]?.getLatLng();
+    return ll ? { lat: ll.lat, lon: ll.lng } : undefined;
+  }
+
+  clear() {
+    for (const m of Object.values(this.markers)) m?.remove();
+    this.markers = {};
+    this.armed = null;
+    this.map.getContainer().classList.remove("pin-armed");
+    this.onChange();
+  }
+}
+
+/**
+ * Every bus stop city-wide (8000+) as small dots — the idle backdrop shown
+ * when no route or search is on screen. Drawn on a shared canvas renderer:
+ * thousands of DOM markers would make panning sluggish.
+ */
+export class AllStopsLayer {
+  private group = L.layerGroup();
+  private visible = false;
+
+  constructor(
+    private map: L.Map,
+    stops: StopMasterEntry[],
+  ) {
+    const renderer = L.canvas({ padding: 0.5 });
+    for (const s of stops) {
+      if (s.vt !== "BUS") continue;
+      L.circleMarker([s.lt, s.ln], {
+        renderer,
+        radius: 3,
+        color: "#555",
+        fillColor: "#888",
+        fillOpacity: 0.7,
+        weight: 1,
+      })
+        .bindTooltip(s.pf ? `${s.nm} — ${s.pf}` : s.nm)
+        .addTo(this.group);
+    }
+  }
+
+  setVisible(visible: boolean) {
+    if (visible === this.visible) return;
+    this.visible = visible;
+    if (visible) this.group.addTo(this.map);
+    else this.group.remove();
   }
 }
