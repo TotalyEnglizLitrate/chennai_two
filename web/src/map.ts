@@ -22,11 +22,13 @@ const stopIcon = L.divIcon({
   iconSize: [10, 10],
 });
 
-function busIcon(label: string) {
+// bearing is compass degrees (0 = north, clockwise) — matches a CSS
+// rotate() applied to an upward-pointing arrow directly, no offset needed.
+function busIcon(label: string, bearing: number) {
   return L.divIcon({
     className: "bus-marker",
-    html: label,
-    iconSize: [28, 18],
+    html: `<span class="bus-arrow" style="transform: rotate(${bearing}deg)">&#9650;</span>${label}`,
+    iconSize: [36, 18],
   });
 }
 
@@ -48,12 +50,16 @@ export class LiveBusLayer {
       const pos: L.LatLngTuple = [v.currentLocation.lat, v.currentLocation.lon];
       let marker = this.markers.get(v.vehicleNumber);
       if (!marker) {
-        marker = L.marker(pos, { icon: busIcon(v.shortName) })
+        marker = L.marker(pos, { icon: busIcon(v.shortName, v.bearing) })
           .bindTooltip(`${v.shortName} (${v.vehicleNumber})`)
           .addTo(this.map);
         this.markers.set(v.vehicleNumber, marker);
       } else {
         marker.setLatLng(pos); // move, don't recreate
+        // Rotate the arrow directly instead of swapping the whole icon
+        // (setIcon would tear down and rebuild the marker's DOM node).
+        const arrow = marker.getElement()?.querySelector<HTMLElement>(".bus-arrow");
+        if (arrow) arrow.style.transform = `rotate(${v.bearing}deg)`;
       }
     }
     // drop markers for vehicles no longer reported
