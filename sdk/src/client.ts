@@ -2,11 +2,13 @@ import type {
   AuthInfo,
   AuthRequest,
   JourneyInfo,
+  LatLon,
   NearbyDriversRequest,
   NearbyDriversResponse,
   NextVehicleDetailsResponse,
   RouteDetails,
   SetOnboardedVehicleDetailsRequest,
+  TrackedVehicle,
   VerifyOtpRequest,
   VerifyOtpResponse,
 } from "./types.js";
@@ -106,6 +108,33 @@ export class ChennaiOneClient {
 
   nearbyDrivers(req: NearbyDriversRequest): Promise<NearbyDriversResponse> {
     return this.request("POST", "/nearbyDrivers", req);
+  }
+
+  /**
+   * There is no endpoint in the reverse-engineered API that resolves a
+   * rider-facing bus number (e.g. "7H", the `shortName` field) to the
+   * internal numeric `routeCode` the rest of the API needs — `routeCode`
+   * and `shortName` are unrelated identifiers (frfs/activeRoutes doesn't
+   * even carry shortName). The only data source that has both together is
+   * live vehicle tracking, so this scans a nearbyDrivers call for a
+   * currently-active vehicle with a matching shortName. Returns undefined
+   * if no live vehicle with that number is within range right now (the bus
+   * number itself might still be valid, just not currently operating/
+   * nearby — this can't tell the difference).
+   */
+  async resolveRouteCodeByShortName(
+    location: LatLon,
+    shortName: string,
+    radius = 20000,
+  ): Promise<string | undefined> {
+    const res = await this.nearbyDrivers({ location, radius, travelMode: "Bus" });
+    const vehicles: TrackedVehicle[] = res.vehicleDataBuckets.flatMap(
+      (b) => b.vehicleInfo.contents.vehicles,
+    );
+    const match = vehicles.find(
+      (v) => v.shortName.trim().toLowerCase() === shortName.trim().toLowerCase(),
+    );
+    return match?.routeCode;
   }
 
   frfsRoute(routeCode: string, city = "Chennai"): Promise<RouteDetails> {

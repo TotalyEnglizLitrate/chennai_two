@@ -85,15 +85,37 @@ async function startMap() {
   const liveBuses = new LiveBusLayer(map);
 
   document.getElementById("load-route")!.addEventListener("click", async () => {
-    const routeCode = (document.getElementById("route-code") as HTMLInputElement).value.trim();
-    if (!routeCode) return;
+    const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
+    if (!typed) return;
 
-    statusEl.textContent = "Loading route...";
-    const route = await client.frfsRoute(routeCode);
-    addStopMarkers(map, route.stops);
-    map.setView([route.startPoint.lat, route.startPoint.lon]);
-    statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
+    try {
+      statusEl.textContent = `Looking up "${typed}"...`;
+      // "typed" might be a bus number (e.g. "7H") or already an internal
+      // route code (e.g. "205") — there's no API that tells them apart, so
+      // try resolving it as a bus number first (via a live nearbyDrivers
+      // scan), and fall back to treating it as a route code directly if
+      // that finds nothing (it might just not have a live vehicle nearby
+      // right now).
+      let routeCode = typed;
+      const resolved = await client.resolveRouteCodeByShortName(center, typed);
+      if (resolved) {
+        statusEl.textContent = `Matched bus number "${typed}" → route code ${resolved}.`;
+        routeCode = resolved;
+      } else {
+        statusEl.textContent = `No live bus numbered "${typed}" found nearby; trying it as a route code directly...`;
+      }
 
+      const route = await client.frfsRoute(routeCode);
+      addStopMarkers(map, route.stops);
+      map.setView([route.startPoint.lat, route.startPoint.lon]);
+      statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
+      startPolling(route, routeCode);
+    } catch (err) {
+      statusEl.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  });
+
+  function startPolling(route: Awaited<ReturnType<typeof client.frfsRoute>>, routeCode: string) {
     if (pollHandle) clearTimeout(pollHandle);
     const poll = async () => {
       try {
@@ -113,5 +135,5 @@ async function startMap() {
       pollHandle = setTimeout(poll, 5000);
     };
     poll();
-  });
+  }
 }
