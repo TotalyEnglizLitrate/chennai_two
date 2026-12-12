@@ -5,7 +5,13 @@ export interface RouteVariant {
   longName: string; // e.g. "ISLAND GROUND To KILAMBAKKAM BUS TERMINUS" — shown to let the user pick
 }
 
-const CACHE_KEY = "chennai-one-web-route-master";
+// Bump this suffix whenever Cached's shape changes — otherwise an old
+// cache entry under the same key can pass the sha256 check (same server
+// asset) while holding a stale, incompatible shape (this bit once: an
+// earlier version cached plain route-code strings here; reading those back
+// as {code, longName} objects silently produced `undefined` fields with a
+// still-correct array length, which looked like "it mostly works").
+const CACHE_KEY = "chennai-one-web-route-master-v2";
 
 interface Cached {
   sha256: string;
