@@ -35,6 +35,22 @@ const client = new ChennaiOneClient({
   },
 });
 
+const themeToggle = document.getElementById("theme-toggle")!;
+function paintThemeToggle() {
+  themeToggle.textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾";
+}
+themeToggle.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem("chennai-two-theme", next);
+  } catch {
+    // storage unavailable: the choice just lasts this page view
+  }
+  paintThemeToggle();
+});
+paintThemeToggle();
+
 const loginEl = document.getElementById("login")!; // the signed-out welcome screen
 const appEl = document.getElementById("app")!;
 const statusEl = document.getElementById("status")!;

@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <title>Chennai Two — a no nonsense, fast as f*ck Chennai One client</title>
+    <script>
+      // Set the theme before first paint: saved choice, else the OS setting.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("chennai-two-theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -14,11 +23,14 @@
         <span class="brand-name">Chennai Two</span>
         <span class="brand-tag">a no nonsense, fast as f*ck Chennai One client</span>
       </a>
-      <div id="account">
-        <button id="login-open" class="primary" type="button">Log in</button>
-        <div id="account-signed-in" hidden>
-          <span class="account-badge"><span class="dot" aria-hidden="true"></span>Signed in</span>
-          <button id="logout" type="button">Log out</button>
+      <div class="topbar-actions">
+        <button id="theme-toggle" type="button" aria-label="Switch between light and dark theme" title="Light / dark"></button>
+        <div id="account">
+          <button id="login-open" class="primary" type="button">Log in</button>
+          <div id="account-signed-in" hidden>
+            <span class="account-badge"><span class="dot" aria-hidden="true"></span>Signed in</span>
+            <button id="logout" type="button">Log out</button>
+          </div>
         </div>
       </div>
     </header>
