@@ -52,6 +52,12 @@ inferred-optional type, and `/auth/{authId}/verify` requires a `deviceToken`
 also wrongly typed as optional. Both are now required in `sdk/src/types.ts`
 and generated/persisted correctly in `web/src/main.ts`.
 
+**`/auth` rate limit**: observed at a **10-hour** window — retriggering it
+on every page reload while testing login (e.g. by not caching the token)
+got an account rate-limited for that long. `web/src/main.ts` now caches the
+verified token in `localStorage` specifically to avoid re-hitting `/auth`
+on reload; see `cacheToken`/`clearCachedToken` there.
+
 ## When/if this becomes a native app
 
 You were clear you want a true native app later, not a WebView wrapper
