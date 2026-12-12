@@ -267,64 +267,10 @@ label {
   color: var(--muted);
 }
 
-/* ---- signed-out welcome ------------------------------------------------ */
-
-#login {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem 1rem;
-}
-
-.hero {
-  max-width: 520px;
-  text-align: center;
-}
-
-.hero h1 {
-  font-size: 1.9rem;
-  line-height: 1.2;
-  margin-bottom: 0.75rem;
-}
-
-.hero p {
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-.hero .tagline {
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0 0 1rem;
-}
-
-.hero .hint {
-  margin-top: 1.5rem;
-}
-
-.features {
-  list-style: none;
-  padding: 0;
-  margin: 1.5rem 0 0;
-  text-align: left;
-  display: inline-block;
-  color: var(--ink-soft);
-  font-size: 0.92rem;
-}
-
-.features li {
-  padding: 0.2rem 0 0.2rem 1.4rem;
-  position: relative;
-}
-
-.features li::before {
-  content: "✓";
-  position: absolute;
-  left: 0;
-  color: var(--ok);
-  font-weight: 700;
+/* Signed out: the panel's actions look greyed but stay clickable, so the
+   click can open the login popup instead. */
+.signed-out #panel button:not([data-public]) {
+  opacity: 0.5;
 }
 
 /* ---- login popup ------------------------------------------------------- */
@@ -877,10 +823,6 @@ label:has(> .suggestions) {
   .row {
     flex-direction: column;
     gap: 0;
-  }
-
-  .hero h1 {
-    font-size: 1.6rem;
   }
 
   #status {

@@ -35,49 +35,34 @@
       </div>
     </header>
 
-    <!-- Shown while logged out -->
-    <main id="login">
-      <div class="hero">
-        <h1>Chennai Two</h1>
-        <p class="tagline">A no nonsense, fast as f*ck Chennai One client.</p>
-        <p>
-          Find which buses connect two places, watch them move on the map, and buy and activate your
-          tickets — with your existing Chennai One account.
-        </p>
-        <button id="login-open-hero" class="primary big" type="button">Log in to start</button>
-        <ul class="features">
-          <li>Live bus positions on any route</li>
-          <li>Search by stop name, or drop two pins on the map</li>
-          <li>Single tickets and multi-bus journeys</li>
-        </ul>
-        <p class="hint">
-          This is an unofficial client for the same service as the Chennai One app. Booking charges real money
-          to your account.
-        </p>
-      </div>
-    </main>
-
-    <!-- Shown once logged in -->
-    <div id="app" hidden>
+    <div id="app">
       <div id="map"></div>
       <aside id="panel">
         <div class="panel-head">
-          <button id="sheet-handle" class="sheet-handle" type="button" aria-expanded="true" aria-label="Show or hide the panel">
+          <button id="sheet-handle" data-public class="sheet-handle" type="button" aria-expanded="true" aria-label="Show or hide the panel">
             <span class="grip" aria-hidden="true"></span>
             <span class="sheet-title">Find, book &amp; tickets</span>
           </button>
 
           <div class="tabs" role="tablist" aria-label="Sections">
-            <button id="tab-plan" class="tab" role="tab" aria-selected="true" aria-controls="view-plan" type="button">Plan &amp; book</button>
+            <button id="tab-plan" data-public class="tab" role="tab" aria-selected="true" aria-controls="view-plan" type="button">Plan &amp; book</button>
             <button id="tab-tickets" class="tab" role="tab" aria-selected="false" aria-controls="view-tickets" type="button">
               My tickets <span id="tickets-badge" class="badge" hidden></span>
             </button>
           </div>
         </div>
         <div id="view-plan" role="tabpanel" aria-labelledby="tab-plan">
+        <section id="login-note" class="card">
+          <h2>Log in to search</h2>
+          <p class="hint">
+            Browse every bus stop on the map as you like. Searching, live buses and tickets use your Chennai One
+            account, and booking charges real money to it.
+          </p>
+          <button id="login-note-btn" data-public class="primary" type="button">Log in</button>
+        </section>
         <div id="search-bar" class="search-bar" hidden>
           <span>Showing search results</span>
-          <button id="quit-search" type="button" title="Clear the search (Esc)">Quit search</button>
+          <button id="quit-search" data-public type="button" title="Clear the search (Esc)">Quit search</button>
         </div>
         <section class="card">
           <h2>Track a bus</h2>
@@ -85,7 +70,7 @@
             Bus number or route code
             <input id="route-code" type="text" placeholder="e.g. 19, 7H or 515" autocomplete="off" />
           </label>
-          <button id="load-route" class="primary" type="button" disabled>Track bus</button>
+          <button id="load-route" class="primary" type="button">Track bus</button>
           <label id="route-variant-label" hidden>
             Direction
             <select id="route-variant"></select>
@@ -105,7 +90,7 @@
             <div id="destination-suggestions" class="suggestions" hidden></div>
           </label>
           <p class="hint">Tip: you can also click stops on the map (first click is From, second is To).</p>
-          <button id="find-routes" class="primary" type="button" disabled>Find buses</button>
+          <button id="find-routes" class="primary" type="button">Find buses</button>
         </section>
 
         <section class="card">
@@ -116,7 +101,7 @@
             <button id="clear-pins" type="button">Clear</button>
           </div>
           <p class="hint">Press a button, then click the map. Drag a pin to adjust it.</p>
-          <button id="find-pin-routes" class="primary" type="button" disabled>Find buses</button>
+          <button id="find-pin-routes" class="primary" type="button">Find buses</button>
         </section>
 
         <section class="card results">

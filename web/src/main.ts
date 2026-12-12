@@ -10,7 +10,7 @@ import {
   ROUTE_OVERLAY_COLORS,
   type DisplayVehicle,
 } from "./map.js";
-import { loadRouteMaster } from "./transitData.js";
+import { loadRouteMaster, type RouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
 import { logBooking } from "./debugLog.js";
 import QRCode from "qrcode";
@@ -51,8 +51,7 @@ themeToggle.addEventListener("click", () => {
 });
 paintThemeToggle();
 
-const loginEl = document.getElementById("login")!; // the signed-out welcome screen
-const appEl = document.getElementById("app")!;
+const loginNote = document.getElementById("login-note")!;
 const statusEl = document.getElementById("status")!;
 const loginStatusEl = document.getElementById("login-status")!;
 
@@ -79,12 +78,18 @@ function getDeviceToken(): string {
 }
 
 /** One place that flips the whole page between logged-out and logged-in. */
-function setSignedIn(signedIn: boolean) {
-  loginEl.hidden = signedIn;
-  appEl.hidden = !signedIn;
-  loginOpenBtn.hidden = signedIn;
-  accountSignedInEl.hidden = !signedIn;
-  if (signedIn && loginDialog.open) loginDialog.close();
+let signedIn = false;
+let onAuthChange: (() => void) | undefined;
+let onSignedIn: (() => Promise<void>) | undefined;
+
+function setSignedIn(value: boolean) {
+  signedIn = value;
+  document.body.classList.toggle("signed-out", !value);
+  loginNote.hidden = value;
+  onAuthChange?.();
+  loginOpenBtn.hidden = value;
+  accountSignedInEl.hidden = !value;
+  if (value && loginDialog.open) loginDialog.close();
 }
 
 function setLoginMessage(text: string, kind: "error" | "info" = "error") {
@@ -178,7 +183,8 @@ function handleIfAuthError(err: unknown): boolean {
 }
 
 loginOpenBtn.addEventListener("click", openLogin);
-document.getElementById("login-open-hero")!.addEventListener("click", openLogin);
+document.getElementById("login-note-btn")!.addEventListener("click", openLogin);
+
 document.getElementById("login-close")!.addEventListener("click", () => loginDialog.close());
 document.getElementById("otp-back")!.addEventListener("click", () => {
   setLoginMessage("");
@@ -239,7 +245,7 @@ otpForm.addEventListener("submit", async (e) => {
     phoneInput.value = "";
     showLoginStep("phone");
     setSignedIn(true);
-    await startMap();
+    await onSignedIn?.();
   } catch (err) {
     showLoginError(err);
   } finally {
@@ -258,22 +264,35 @@ document.getElementById("logout")!.addEventListener("click", async () => {
   location.reload();
 });
 
-// Skip the login popup entirely if we already have a cached token.
+// With a cached token we start signed in; either way the map loads.
 {
   const cached = localStorage.getItem(TOKEN_KEY);
-  if (cached) {
-    client.setToken(cached);
-    setSignedIn(true);
-    startMap().catch((err) => {
-      if (!handleIfAuthError(err)) statusEl.textContent = `Couldn't load the map: ${err instanceof Error ? err.message : String(err)}`;
-    });
-  }
+  if (cached) client.setToken(cached);
+  setSignedIn(!!cached);
+  startMap().catch((err) => {
+    if (!handleIfAuthError(err)) statusEl.textContent = `Couldn't load the map: ${err instanceof Error ? err.message : String(err)}`;
+  });
 }
 
 // --- mobile bottom sheet (three heights; CSS applies only in the narrow media query) ---
 type SheetState = "peek" | "half" | "full";
 const SHEET_ORDER: SheetState[] = ["peek", "half", "full"];
 const panelEl = document.getElementById("panel")!;
+
+// Login guard: while signed out, any panel button that isn't marked
+// data-public opens the login popup instead of running.
+panelEl.addEventListener(
+  "click",
+  (e) => {
+    if (signedIn) return;
+    const btn = (e.target as Element).closest("button");
+    if (!btn || btn.hasAttribute("data-public")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openLogin();
+  },
+  true,
+);
 const sheetHandle = document.getElementById("sheet-handle") as HTMLButtonElement;
 let sheetState: SheetState = "half";
 let swipeHandled = false;
@@ -341,17 +360,17 @@ async function startMap() {
   const stops = new StopLayer(map);
   const routeOverlay = new RouteOverlayLayer(map);
 
-  // Full offline route master (bus number -> route codes), loaded once per session.
-  statusEl.textContent = "Loading route data...";
-  const routeMaster = await loadRouteMaster(client).catch((err) => {
-    statusEl.textContent = `Failed to load route data: ${err instanceof Error ? err.message : String(err)}`;
-    throw err;
-  });
-  statusEl.textContent = "";
+  // Bus stops ship with the site (public data, so the map works logged out);
+  // the route master (bus number -> route codes) needs a login and is loaded
+  // by onSignedIn below.
+  const stopList: StopMasterEntry[] = await fetch("stops.json")
+    .then((r) => r.json())
+    .catch(() => []);
+  let lookupRoute: RouteMaster["lookup"] = () => undefined;
 
   // Idle backdrop: all stops, hidden while a route/search is shown.
   const stopSelection = new StopSelectionLayer(map);
-  const allStops = new AllStopsLayer(map, routeMaster.stops, (stop) => selectStop(stop));
+  const allStops = new AllStopsLayer(map, stopList, (stop) => selectStop(stop));
   allStops.setVisible(true);
 
   // Route details are stable per session; cache them.
@@ -383,7 +402,7 @@ async function startMap() {
       variantSelect.innerHTML = "";
 
       // "typed" may be a bus number or a route code; a number can map to several distinct routes, so offer a picker.
-      const variants = routeMaster.lookup(typed);
+      const variants = lookupRoute(typed);
       if (!variants) {
         statusEl.textContent = `"${typed}" isn't a known bus number; trying it as a route code directly...`;
         await loadRoute(typed, myGeneration);
@@ -419,7 +438,7 @@ async function startMap() {
     return pairs;
   }
 
-  const stopByCode = new Map(routeMaster.stops.map((st) => [st.cd, st]));
+  const stopByCode = new Map(stopList.map((st) => [st.cd, st]));
 
   /** Draws route shapes + legend (capped at the palette length). Returns a summary, or null if superseded. */
   async function showRouteCodes(
@@ -491,7 +510,7 @@ async function startMap() {
   wireStopAutocomplete(
     originInput,
     document.getElementById("origin-suggestions")!,
-    routeMaster.stops,
+    stopList,
     (stop: StopMasterEntry) => {
       originStopCode = stop.cd;
       stopSelection.set("origin", stop);
@@ -501,7 +520,7 @@ async function startMap() {
   wireStopAutocomplete(
     destinationInput,
     document.getElementById("destination-suggestions")!,
-    routeMaster.stops,
+    stopList,
     (stop: StopMasterEntry) => {
       destinationStopCode = stop.cd;
       stopSelection.set("destination", stop);
@@ -517,8 +536,9 @@ async function startMap() {
   const findRoutesBtn = document.getElementById("find-routes") as HTMLButtonElement;
   const routeCodeInput = document.getElementById("route-code") as HTMLInputElement;
   function updateSearchButtons() {
-    loadRouteBtn.disabled = routeCodeInput.value.trim() === "";
-    findRoutesBtn.disabled = !(originStopCode && destinationStopCode);
+    // Signed out they stay enabled (greyed by CSS) so a click can open login.
+    loadRouteBtn.disabled = signedIn && routeCodeInput.value.trim() === "";
+    findRoutesBtn.disabled = signedIn && !(originStopCode && destinationStopCode);
   }
   routeCodeInput.addEventListener("input", updateSearchButtons);
   // Editing a stop box after picking from the list un-picks it, so the
@@ -608,9 +628,13 @@ async function startMap() {
 
   const findPinBtn = document.getElementById("find-pin-routes") as HTMLButtonElement;
   const pins = new PinLayer(map, () => {
-    findPinBtn.disabled = !(pins.get("start") && pins.get("end"));
+    updatePinButton();
     restoreAfterMapTap();
   });
+  function updatePinButton() {
+    findPinBtn.disabled = signedIn && !(pins.get("start") && pins.get("end"));
+  }
+  updatePinButton();
   document.getElementById("pick-start")!.addEventListener("click", () => {
     pins.arm("start");
     collapseForMapTap();
@@ -1195,7 +1219,23 @@ async function startMap() {
     }
   }
   document.getElementById("my-tickets-refresh")!.addEventListener("click", refreshMyTickets);
-  void refreshMyTickets(); // fills the badge on the tab
+
+  onAuthChange = () => {
+    updateSearchButtons();
+    updatePinButton();
+  };
+  onAuthChange();
+  onSignedIn = async () => {
+    statusEl.textContent = "Loading route data...";
+    try {
+      lookupRoute = (await loadRouteMaster(client)).lookup;
+      statusEl.textContent = "";
+    } catch (err) {
+      if (!handleIfAuthError(err)) statusEl.textContent = `Failed to load route data: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    void refreshMyTickets(); // also fills the tab badge
+  };
+  if (signedIn) await onSignedIn();
 
   // Poll until the booking leaves PAYMENT_PENDING (~10 min cap, 5s cadence, backs off if rate limited).
   function watchBooking(bookingId: string, startedAt: number) {
