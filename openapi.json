@@ -425,6 +425,12 @@
                             "BHIM20": {
                               "type": "string"
                             },
+                            "BHIM_1_prod": {
+                              "type": "string"
+                            },
+                            "BHIM_20_Prod_2": {
+                              "type": "string"
+                            },
                             "NAVI100": {
                               "type": "string"
                             },
@@ -432,6 +438,9 @@
                               "type": "string"
                             },
                             "PAYTM50": {
+                              "type": "string"
+                            },
+                            "SUBURBAN_AADI": {
                               "type": "string"
                             }
                           }
@@ -449,7 +458,7 @@
                           "nullable": true
                         },
                         "firstName": {
-                          "nullable": true
+                          "type": "string"
                         },
                         "followsRide": {
                           "type": "boolean"
@@ -464,7 +473,7 @@
                           "type": "boolean"
                         },
                         "hasDisability": {
-                          "nullable": true
+                          "type": "boolean"
                         },
                         "hasTakenRide": {
                           "type": "boolean"
@@ -479,10 +488,10 @@
                           "type": "boolean"
                         },
                         "language": {
-                          "type": "string"
+                          "nullable": true
                         },
                         "lastName": {
-                          "nullable": true
+                          "type": "string"
                         },
                         "maskedDeviceToken": {
                           "type": "string"
@@ -491,7 +500,7 @@
                           "type": "string"
                         },
                         "middleName": {
-                          "nullable": true
+                          "type": "string"
                         },
                         "operatorBadgeToken": {
                           "nullable": true
@@ -506,6 +515,28 @@
                     },
                     "token": {
                       "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "x-source": "captured traffic (types only, values redacted)"
+          },
+          "400": {
+            "description": "captured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "errorMessage": {
+                      "nullable": true
+                    },
+                    "errorPayload": {
+                      "nullable": true
                     }
                   }
                 }
@@ -3457,7 +3488,10 @@
                   "type": "object",
                   "properties": {
                     "alternateRouteCodes": {
-                      "nullable": true
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "effectiveStops": {
                       "nullable": true
@@ -3500,10 +3534,10 @@
                                   }
                                 },
                                 "overrideDestinationStopCode": {
-                                  "nullable": true
+                                  "type": "string"
                                 },
                                 "overrideSourceStopCode": {
-                                  "nullable": true
+                                  "type": "string"
                                 },
                                 "routeCode": {
                                   "type": "string"
@@ -3576,13 +3610,7 @@
                       }
                     }
                   },
-                  "destinationStopCode": {
-                    "type": "string"
-                  },
                   "sourceStopCode": {
-                    "type": "string"
-                  },
-                  "vehicleNumber": {
                     "type": "string"
                   }
                 }
@@ -6171,243 +6199,6 @@
                     "currentStatus": {
                       "type": "object",
                       "properties": {
-                        "journeys": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "convenienceCost": {
-                                "type": "integer"
-                              },
-                              "createdAt": {
-                                "type": "string"
-                              },
-                              "endTime": {
-                                "type": "string"
-                              },
-                              "estimatedDistance": {
-                                "type": "object",
-                                "properties": {
-                                  "unit": {
-                                    "type": "string"
-                                  },
-                                  "value": {
-                                    "type": "integer"
-                                  }
-                                }
-                              },
-                              "estimatedDuration": {
-                                "type": "integer"
-                              },
-                              "fromLocation": {
-                                "type": "object",
-                                "properties": {
-                                  "address": {
-                                    "type": "object",
-                                    "properties": {
-                                      "area": {
-                                        "nullable": true
-                                      },
-                                      "areaCode": {
-                                        "nullable": true
-                                      },
-                                      "building": {
-                                        "nullable": true
-                                      },
-                                      "city": {
-                                        "nullable": true
-                                      },
-                                      "country": {
-                                        "nullable": true
-                                      },
-                                      "door": {
-                                        "nullable": true
-                                      },
-                                      "extras": {
-                                        "nullable": true
-                                      },
-                                      "instructions": {
-                                        "nullable": true
-                                      },
-                                      "placeId": {
-                                        "nullable": true
-                                      },
-                                      "state": {
-                                        "nullable": true
-                                      },
-                                      "street": {
-                                        "nullable": true
-                                      },
-                                      "title": {
-                                        "nullable": true
-                                      },
-                                      "ward": {
-                                        "nullable": true
-                                      }
-                                    }
-                                  },
-                                  "createdAt": {
-                                    "type": "string"
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "lat": {
-                                    "type": "number"
-                                  },
-                                  "lon": {
-                                    "type": "number"
-                                  },
-                                  "merchantId": {
-                                    "type": "string"
-                                  },
-                                  "merchantOperatingCityId": {
-                                    "type": "string"
-                                  },
-                                  "updatedAt": {
-                                    "type": "string"
-                                  }
-                                }
-                              },
-                              "hasPreferredServiceTier": {
-                                "nullable": true
-                              },
-                              "hasPreferredTransitModes": {
-                                "type": "boolean"
-                              },
-                              "hasStartedTrackingWithoutBooking": {
-                                "nullable": true
-                              },
-                              "id": {
-                                "type": "string"
-                              },
-                              "isPaymentSuccess": {
-                                "nullable": true
-                              },
-                              "isPublicTransportIncluded": {
-                                "type": "boolean"
-                              },
-                              "isSingleMode": {
-                                "type": "boolean"
-                              },
-                              "journeyExpiryTime": {
-                                "nullable": true
-                              },
-                              "merchantId": {
-                                "type": "string"
-                              },
-                              "merchantOperatingCityId": {
-                                "type": "string"
-                              },
-                              "modes": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              },
-                              "paymentOrderShortId": {
-                                "type": "string"
-                              },
-                              "recentLocationId": {
-                                "nullable": true
-                              },
-                              "relevanceScore": {
-                                "nullable": true
-                              },
-                              "riderId": {
-                                "type": "string"
-                              },
-                              "searchRequestId": {
-                                "type": "string"
-                              },
-                              "skipCreateOrderCall": {
-                                "nullable": true
-                              },
-                              "startTime": {
-                                "type": "string"
-                              },
-                              "status": {
-                                "type": "string"
-                              },
-                              "toLocation": {
-                                "type": "object",
-                                "properties": {
-                                  "address": {
-                                    "type": "object",
-                                    "properties": {
-                                      "area": {
-                                        "nullable": true
-                                      },
-                                      "areaCode": {
-                                        "nullable": true
-                                      },
-                                      "building": {
-                                        "nullable": true
-                                      },
-                                      "city": {
-                                        "nullable": true
-                                      },
-                                      "country": {
-                                        "nullable": true
-                                      },
-                                      "door": {
-                                        "nullable": true
-                                      },
-                                      "extras": {
-                                        "nullable": true
-                                      },
-                                      "instructions": {
-                                        "nullable": true
-                                      },
-                                      "placeId": {
-                                        "nullable": true
-                                      },
-                                      "state": {
-                                        "nullable": true
-                                      },
-                                      "street": {
-                                        "nullable": true
-                                      },
-                                      "title": {
-                                        "nullable": true
-                                      },
-                                      "ward": {
-                                        "nullable": true
-                                      }
-                                    }
-                                  },
-                                  "createdAt": {
-                                    "type": "string"
-                                  },
-                                  "id": {
-                                    "type": "string"
-                                  },
-                                  "lat": {
-                                    "type": "number"
-                                  },
-                                  "lon": {
-                                    "type": "number"
-                                  },
-                                  "merchantId": {
-                                    "type": "string"
-                                  },
-                                  "merchantOperatingCityId": {
-                                    "type": "string"
-                                  },
-                                  "updatedAt": {
-                                    "type": "string"
-                                  }
-                                }
-                              },
-                              "totalLegs": {
-                                "type": "integer"
-                              },
-                              "updatedAt": {
-                                "type": "string"
-                              }
-                            }
-                          }
-                        },
                         "status": {
                           "type": "string"
                         }
@@ -9314,7 +9105,7 @@
                                   "type": "integer"
                                 },
                                 "eta_seconds": {
-                                  "type": "integer"
+                                  "nullable": true
                                 },
                                 "stop_id": {
                                   "type": "string"
@@ -9336,6 +9127,28 @@
                           }
                         }
                       }
+                    }
+                  }
+                }
+              }
+            },
+            "x-source": "captured traffic (types only, values redacted)"
+          },
+          "401": {
+            "description": "captured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "errorMessage": {
+                      "type": "string"
+                    },
+                    "errorPayload": {
+                      "nullable": true
                     }
                   }
                 }
@@ -11144,7 +10957,7 @@
                         "type": "string"
                       },
                       "plusCode": {
-                        "type": "string"
+                        "nullable": true
                       },
                       "source": {
                         "type": "string"
@@ -11172,7 +10985,15 @@
                         "type": "string"
                       },
                       "contents": {
-                        "type": "string"
+                        "type": "object",
+                        "properties": {
+                          "lat": {
+                            "type": "number"
+                          },
+                          "lon": {
+                            "type": "number"
+                          }
+                        }
                       }
                     }
                   }
@@ -11871,6 +11692,12 @@
                         "BHIM20": {
                           "type": "string"
                         },
+                        "BHIM_1_prod": {
+                          "type": "string"
+                        },
+                        "BHIM_20_Prod_2": {
+                          "type": "string"
+                        },
                         "NAVI100": {
                           "type": "string"
                         },
@@ -11878,6 +11705,9 @@
                           "type": "string"
                         },
                         "PAYTM50": {
+                          "type": "string"
+                        },
+                        "SUBURBAN_AADI": {
                           "type": "string"
                         }
                       }
@@ -11895,7 +11725,7 @@
                       "type": "string"
                     },
                     "firstName": {
-                      "nullable": true
+                      "type": "string"
                     },
                     "followsRide": {
                       "type": "boolean"
@@ -11913,7 +11743,7 @@
                       "type": "boolean"
                     },
                     "hasDisability": {
-                      "nullable": true
+                      "type": "boolean"
                     },
                     "hasTakenRide": {
                       "type": "boolean"
@@ -11958,10 +11788,10 @@
                       "type": "boolean"
                     },
                     "language": {
-                      "type": "string"
+                      "nullable": true
                     },
                     "lastName": {
-                      "nullable": true
+                      "type": "string"
                     },
                     "maskedDeviceToken": {
                       "type": "string"
@@ -11970,7 +11800,7 @@
                       "type": "string"
                     },
                     "middleName": {
-                      "nullable": true
+                      "type": "string"
                     },
                     "mobileNumberRequired": {
                       "type": "boolean"
@@ -12069,9 +11899,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "deviceId": {
-                    "type": "string"
-                  },
                   "verificationChannel": {
                     "type": "string"
                   }
@@ -12398,29 +12225,8 @@
                   "marketingParams": {
                     "type": "object",
                     "properties": {
-                      "gclId": {
-                        "nullable": true
-                      },
                       "userType": {
                         "type": "string"
-                      },
-                      "utmCampaign": {
-                        "nullable": true
-                      },
-                      "utmContent": {
-                        "nullable": true
-                      },
-                      "utmCreativeFormat": {
-                        "nullable": true
-                      },
-                      "utmMedium": {
-                        "type": "string"
-                      },
-                      "utmSource": {
-                        "type": "string"
-                      },
-                      "utmTerm": {
-                        "nullable": true
                       },
                       "appName": {
                         "type": "string"
@@ -14121,6 +13927,28 @@
             "x-source": "captured traffic (types only, values redacted)"
           },
           "400": {
+            "description": "captured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    },
+                    "errorMessage": {
+                      "type": "string"
+                    },
+                    "errorPayload": {
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            },
+            "x-source": "captured traffic (types only, values redacted)"
+          },
+          "401": {
             "description": "captured",
             "content": {
               "application/json": {

@@ -113,6 +113,49 @@ export interface NextVehicleDetailsResponse {
   upcomingVehicles: UpcomingVehicle[];
 }
 
+// POST /multimodal/routeServiceability — the real way to get every live
+// vehicle on a route in one call. Confirmed minimal request body works with
+// just routeCodes (no stop codes needed); the rest of the fields appear in
+// capture when the UI also had a trip/stops selected, but aren't required.
+export interface RouteServiceabilityRequest {
+  routeCodes: { legOrder: number; routeCodes: string[] }[];
+  sourceStopCode?: string;
+  destinationStopCode?: string;
+  allowClusteredStops?: boolean;
+  vehicleNumber?: string;
+}
+
+export interface VehicleEta {
+  stop_id: string;
+  stop_name: string;
+  eta_seconds: number;
+  arrival_time: number;
+  arrival_time_unix: number;
+}
+
+export interface LiveRouteVehicle {
+  number: string;
+  position: LatLon;
+  bearing: number;
+  currentTripId: string;
+  isUpcomingTrip: boolean;
+  locationUTCTimestamp: string;
+  serviceTierName: string | null;
+  serviceTierType: string | null;
+  availableSeats: number | null;
+  occupiedSeats: number | null;
+  eta: VehicleEta[];
+}
+
+export interface RouteServiceabilityResponse {
+  alternateRouteCodes: string[] | null;
+  effectiveStops: unknown;
+  legs: {
+    legOrder: number;
+    routeWithLiveVehicles: { liveVehicles: LiveRouteVehicle[] }[];
+  }[];
+}
+
 // POST /multimodal/{journeyId}/order/{legOrder}/subleg/{subLegOrder}/setOnboardedVehicleDetails
 export interface SetOnboardedVehicleDetailsRequest {
   vehicleNumber: string;

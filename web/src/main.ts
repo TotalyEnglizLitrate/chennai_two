@@ -1,17 +1,7 @@
-import { ChennaiOneClient, ApiError, type RouteDetails, type TrackedVehicle } from "@chennai-one/sdk";
-import { createMap, LiveBusLayer, StopLayer } from "./map.js";
-import { sampleRouteCenters } from "./geo.js";
+import { ChennaiOneClient, ApiError, type RouteDetails } from "@chennai-one/sdk";
+import { createMap, LiveBusLayer, StopLayer, type DisplayVehicle } from "./map.js";
 
-// Covers the whole route with circles that don't overlap (see geo.ts),
-// capped so one poll never fans out into more than this many parallel
-// nearbyDrivers calls. Kept small and the poll interval long (below) — the
-// real app only ever makes ONE nearbyDrivers call at a time (radius 500,
-// following the map's current center), and ours already fans out several
-// times that; going further triggers the backend's burst rate limit
-// ("Hits limit reached. Try again in N sec.").
-const SAMPLE_RADIUS_METERS = 4000;
-const MAX_SAMPLE_POINTS = 3;
-const POLL_INTERVAL_MS = 10000;
+const POLL_INTERVAL_MS = 5000;
 
 function parseRetryAfterSeconds(message: string): number | null {
   const m = message.match(/try again in\s*(\d+)\s*sec/i);
@@ -211,30 +201,23 @@ async function startMap() {
 
   function startPolling(route: RouteDetails, routeCode: string) {
     if (pollHandle) clearTimeout(pollHandle);
-    // A single circle around the route's start point only sees vehicles
-    // currently near that one end — on anything longer than the search
-    // radius, that's most of the route invisible, which is why routes kept
-    // showing 0-1 live buses. Scan a spread of non-overlapping points along
-    // the whole route instead and merge the results.
-    const centers = sampleRouteCenters(route.stops, SAMPLE_RADIUS_METERS, MAX_SAMPLE_POINTS);
     const poll = async () => {
       try {
-        const results = await Promise.all(
-          centers.map((location) =>
-            client.nearbyDrivers({ location, radius: SAMPLE_RADIUS_METERS, travelMode: "Bus" }),
-          ),
-        );
-        const byVehicleNumber = new Map<string, TrackedVehicle>();
-        for (const res of results) {
-          for (const v of res.vehicleDataBuckets.flatMap((b) => b.vehicleInfo.contents.vehicles)) {
-            if (v.routeCode === routeCode) byVehicleNumber.set(v.vehicleNumber, v);
-          }
-        }
-        const vehicles = [...byVehicleNumber.values()];
+        // routeServiceability returns every live vehicle on this route in
+        // one call — no area-scanning needed (see STACK.md's "bus route
+        // lookup" note for how this was found).
+        const res = await client.routeServiceability(routeCode);
+        const vehicles: DisplayVehicle[] = res.legs
+          .flatMap((leg) => leg.routeWithLiveVehicles)
+          .flatMap((r) => r.liveVehicles)
+          .map((v) => ({
+            vehicleNumber: v.number,
+            position: v.position,
+            bearing: v.bearing,
+            label: route.shortName,
+          }));
         liveBuses.update(vehicles);
-        statusEl.textContent =
-          `${route.shortName}: ${vehicles.length} live bus(es) on this route ` +
-          `(scanned ${centers.length} point(s) along it).`;
+        statusEl.textContent = `${route.shortName}: ${vehicles.length} live bus(es) on this route.`;
       } catch (err) {
         if (handleIfAuthError(err)) return; // stop polling, we're logged out
         const message = err instanceof Error ? err.message : String(err);

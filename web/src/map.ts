@@ -1,6 +1,17 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { RouteStop, TrackedVehicle } from "@chennai-one/sdk";
+import type { LatLon, RouteStop } from "@chennai-one/sdk";
+
+// The minimal shape LiveBusLayer needs — both TrackedVehicle (nearbyDrivers)
+// and LiveRouteVehicle (routeServiceability) have these fields, just under
+// different names, so callers map to this instead of the layer caring which
+// source the data came from.
+export interface DisplayVehicle {
+  vehicleNumber: string;
+  position: LatLon;
+  bearing: number;
+  label: string;
+}
 
 export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
   const map = L.map(elementId).setView([center.lat, center.lon], 14);
@@ -43,15 +54,15 @@ export class LiveBusLayer {
 
   constructor(private map: L.Map) {}
 
-  update(vehicles: TrackedVehicle[]) {
+  update(vehicles: DisplayVehicle[]) {
     const seen = new Set<string>();
     for (const v of vehicles) {
       seen.add(v.vehicleNumber);
-      const pos: L.LatLngTuple = [v.currentLocation.lat, v.currentLocation.lon];
+      const pos: L.LatLngTuple = [v.position.lat, v.position.lon];
       let marker = this.markers.get(v.vehicleNumber);
       if (!marker) {
-        marker = L.marker(pos, { icon: busIcon(v.shortName, v.bearing) })
-          .bindTooltip(`${v.shortName} (${v.vehicleNumber})`)
+        marker = L.marker(pos, { icon: busIcon(v.label, v.bearing) })
+          .bindTooltip(`${v.label} (${v.vehicleNumber})`)
           .addTo(this.map);
         this.markers.set(v.vehicleNumber, marker);
       } else {

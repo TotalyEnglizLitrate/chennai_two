@@ -52,6 +52,22 @@ inferred-optional type, and `/auth/{authId}/verify` requires a `deviceToken`
 also wrongly typed as optional. Both are now required in `sdk/src/types.ts`
 and generated/persisted correctly in `web/src/main.ts`.
 
+**Live bus tracking by route: use `routeServiceability`, not `nearbyDrivers`.**
+Earlier iterations of this prototype used `nearbyDrivers` (an area-radius
+scan around a point) to approximate "live buses on route X" — first one
+circle around the route's start point (missed anything further along),
+then several non-overlapping circles spread along the route. Both were
+workarounds for not knowing the right endpoint existed, and the fan-out
+version tripped the backend's burst rate limit. Driving the real app's own
+"search by bus route number" screen and inspecting the capture found
+`POST /multimodal/routeServiceability` — body
+`{"routeCodes":[{"legOrder":0,"routeCodes":["205"]}]}` is sufficient — which
+returns **every live vehicle currently on that route** directly, each with
+`position`, `bearing`, and a full per-stop `eta` array, in one targeted
+call. No scanning, no rate-limit risk. `sdk/src/client.ts`'s
+`routeServiceability()` and `web/src/main.ts`'s polling now use this
+instead; `web/src/geo.ts`'s sampling code was deleted as a result.
+
 **`/auth` rate limit escalates**: the first violation (retriggering it on
 every page reload while testing login) got a **600s (10 min)** cooldown; a
 further attempt during/soon after that escalated it to **10 hours**. Treat

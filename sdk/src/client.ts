@@ -7,6 +7,7 @@ import type {
   NearbyDriversResponse,
   NextVehicleDetailsResponse,
   RouteDetails,
+  RouteServiceabilityResponse,
   SetOnboardedVehicleDetailsRequest,
   TrackedVehicle,
   VerifyOtpRequest,
@@ -108,6 +109,19 @@ export class ChennaiOneClient {
 
   nearbyDrivers(req: NearbyDriversRequest): Promise<NearbyDriversResponse> {
     return this.request("POST", "/nearbyDrivers", req);
+  }
+
+  /**
+   * The real way to get every live vehicle on a route: one targeted call,
+   * no area-scanning, no rate-limit risk, and it comes with per-stop ETAs
+   * as a bonus. Found by tracing the app's own "search by bus route
+   * number" flow — nearbyDrivers (area-radius scanning) was a workaround
+   * for not knowing this endpoint existed, not the right tool for this.
+   */
+  routeServiceability(routeCode: string, legOrder = 0): Promise<RouteServiceabilityResponse> {
+    return this.request("POST", "/multimodal/routeServiceability", {
+      routeCodes: [{ legOrder, routeCodes: [routeCode] }],
+    });
   }
 
   /**
