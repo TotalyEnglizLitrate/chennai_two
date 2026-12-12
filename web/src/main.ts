@@ -4,9 +4,19 @@ import { sampleRouteCenters } from "./geo.js";
 
 // Covers the whole route with circles that don't overlap (see geo.ts),
 // capped so one poll never fans out into more than this many parallel
-// nearbyDrivers calls.
-const SAMPLE_RADIUS_METERS = 2000;
-const MAX_SAMPLE_POINTS = 8;
+// nearbyDrivers calls. Kept small and the poll interval long (below) — the
+// real app only ever makes ONE nearbyDrivers call at a time (radius 500,
+// following the map's current center), and ours already fans out several
+// times that; going further triggers the backend's burst rate limit
+// ("Hits limit reached. Try again in N sec.").
+const SAMPLE_RADIUS_METERS = 4000;
+const MAX_SAMPLE_POINTS = 3;
+const POLL_INTERVAL_MS = 10000;
+
+function parseRetryAfterSeconds(message: string): number | null {
+  const m = message.match(/try again in\s*(\d+)\s*sec/i);
+  return m ? Number(m[1]) : null;
+}
 
 // Headers the real backend expects alongside `token` (see README's "Base
 // URL and headers" section / openapi.json's header components). The
@@ -227,9 +237,18 @@ async function startMap() {
           `(scanned ${centers.length} point(s) along it).`;
       } catch (err) {
         if (handleIfAuthError(err)) return; // stop polling, we're logged out
-        statusEl.textContent = `Poll failed: ${(err as Error).message}`;
+        const message = err instanceof Error ? err.message : String(err);
+        const retryAfterSec = parseRetryAfterSeconds(message);
+        if (retryAfterSec) {
+          // Retrying at the normal cadence while still rate-limited would
+          // just keep re-triggering this — wait out the window it gave us.
+          statusEl.textContent = `Rate limited — pausing ${retryAfterSec}s before retrying.`;
+          pollHandle = setTimeout(poll, retryAfterSec * 1000 + 1000);
+          return;
+        }
+        statusEl.textContent = `Poll failed: ${message}`;
       }
-      pollHandle = setTimeout(poll, 5000);
+      pollHandle = setTimeout(poll, POLL_INTERVAL_MS);
     };
     poll();
   }
