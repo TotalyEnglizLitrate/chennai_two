@@ -124,6 +124,23 @@ export class ChennaiOneClient {
   }
 
   /**
+   * Point-to-point route search: given two stop codes, the backend itself
+   * works out which routes connect them (`alternateRouteCodes`) — no
+   * routeCodes in the request at all. This is a different flow than
+   * tracking one known route; see web/src/main.ts's "find routes" handler.
+   */
+  routesBetweenStops(
+    sourceStopCode: string,
+    destinationStopCode: string,
+  ): Promise<RouteServiceabilityResponse> {
+    return this.request("POST", "/multimodal/routeServiceability", {
+      sourceStopCode,
+      destinationStopCode,
+      allowClusteredStops: true,
+    });
+  }
+
+  /**
    * Points to the app's full offline route master list (bus-number ->
    * route-code, every direction/variant, city-wide) — a static JSON
    * snapshot on a CDN, versioned by sha256/publishedAt, not an

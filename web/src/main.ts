@@ -1,6 +1,19 @@
-import { ChennaiOneClient, ApiError, type RouteDetails } from "@chennai-one/sdk";
-import { createMap, LiveBusLayer, StopLayer, type DisplayVehicle } from "./map.js";
+import { ChennaiOneClient, ApiError, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import {
+  createMap,
+  LiveBusLayer,
+  StopLayer,
+  RouteOverlayLayer,
+  ROUTE_OVERLAY_COLORS,
+  type DisplayVehicle,
+} from "./map.js";
 import { loadRouteMaster } from "./transitData.js";
+import { wireStopAutocomplete } from "./stopSearch.js";
+
+// routesBetweenStops' alternateRouteCodes can run long; cap how many we
+// draw/fetch at once so one P2P search doesn't fire dozens of frfsRoute
+// calls or a map with 20 overlapping colors.
+const MAX_OVERLAY_ROUTES = ROUTE_OVERLAY_COLORS.length;
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -148,6 +161,7 @@ async function startMap() {
   const map = createMap("map", center);
   const liveBuses = new LiveBusLayer(map);
   const stops = new StopLayer(map);
+  const routeOverlay = new RouteOverlayLayer(map);
 
   // Fetch once per session: the app's full offline route master list (bus
   // number -> every route code for it, all directions/variants). This is
@@ -226,6 +240,78 @@ async function startMap() {
     withGeneration((myGeneration) => loadRoute(variantSelect.value, myGeneration)),
   );
 
+  // --- point-to-point route search: "what buses go from A to B" --------
+
+  let originStopCode: string | undefined;
+  let destinationStopCode: string | undefined;
+
+  const originInput = document.getElementById("origin-stop") as HTMLInputElement;
+  const destinationInput = document.getElementById("destination-stop") as HTMLInputElement;
+  wireStopAutocomplete(
+    originInput,
+    document.getElementById("origin-suggestions")!,
+    routeMaster.stops,
+    (stop: StopMasterEntry) => (originStopCode = stop.cd),
+  );
+  wireStopAutocomplete(
+    destinationInput,
+    document.getElementById("destination-suggestions")!,
+    routeMaster.stops,
+    (stop: StopMasterEntry) => (destinationStopCode = stop.cd),
+  );
+
+  const routeLegend = document.getElementById("route-legend")!;
+
+  document.getElementById("find-routes")!.addEventListener("click", () =>
+    withGeneration(async (myGeneration) => {
+      if (!originStopCode || !destinationStopCode) {
+        statusEl.textContent = "Pick both a from-stop and a to-stop from the suggestions first.";
+        return;
+      }
+      // This is a different mode than single-route tracking — drop its
+      // state so stale markers/polling from it don't linger alongside the
+      // overlay.
+      if (pollHandle) clearTimeout(pollHandle);
+      liveBuses.clear();
+      stops.setStops([]);
+      variantLabel.hidden = true;
+      routeOverlay.clear();
+      routeLegend.innerHTML = "";
+
+      statusEl.textContent = "Searching for routes...";
+      const result = await client.routesBetweenStops(originStopCode, destinationStopCode);
+      if (myGeneration !== currentGeneration) return;
+
+      const codes = (result.alternateRouteCodes ?? []).slice(0, MAX_OVERLAY_ROUTES);
+      if (codes.length === 0) {
+        statusEl.textContent = "No routes found between those two stops.";
+        return;
+      }
+
+      const routes = await Promise.all(
+        codes.map(async (code) => {
+          let route = routeCache.get(code);
+          if (!route) {
+            route = await client.frfsRoute(code);
+            routeCache.set(code, route);
+          }
+          return route;
+        }),
+      );
+      if (myGeneration !== currentGeneration) return;
+
+      routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
+      routeLegend.innerHTML = routes
+        .map(
+          (r, i) =>
+            `<div class="legend-item"><span class="legend-swatch" style="background:${ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length]}"></span>${r.shortName}: ${r.longName}</div>`,
+        )
+        .join("");
+      const omitted = (result.alternateRouteCodes?.length ?? 0) - codes.length;
+      statusEl.textContent = `${codes.length} route(s) shown${omitted > 0 ? ` (${omitted} more omitted)` : ""}. Live tracking isn't shown for point-to-point search yet — pick one bus number above to track it live.`;
+    }),
+  );
+
   async function loadRoute(routeCode: string, myGeneration: number) {
     let route = routeCache.get(routeCode);
     if (!route) {
@@ -234,6 +320,8 @@ async function startMap() {
     }
     if (myGeneration !== currentGeneration) return; // superseded by a newer click
 
+    routeOverlay.clear();
+    routeLegend.innerHTML = "";
     stops.setStops(route.stops);
     map.setView([route.startPoint.lat, route.startPoint.lon]);
     statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;

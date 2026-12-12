@@ -32,9 +32,20 @@ export interface RouteMasterEntry {
   vt: string; // vehicle type, e.g. "BUS"
 }
 
+export interface StopMasterEntry {
+  cd: string; // stop code
+  nm: string; // stop name
+  lt: number; // lat
+  ln: number; // lon
+  ad?: string; // address/sub-area
+  pf?: string; // platform/direction info, e.g. "Towards X"
+  psc?: string; // parent stop code
+  vt: string; // vehicle type, e.g. "BUS"
+}
+
 export interface RouteMasterSnapshot {
   rs: RouteMasterEntry[]; // routes
-  ss: unknown[]; // stops (untyped — not needed yet)
+  ss: StopMasterEntry[]; // stops
 }
 
 // POST /auth
@@ -145,7 +156,12 @@ export interface NextVehicleDetailsResponse {
 // just routeCodes (no stop codes needed); the rest of the fields appear in
 // capture when the UI also had a trip/stops selected, but aren't required.
 export interface RouteServiceabilityRequest {
-  routeCodes: { legOrder: number; routeCodes: string[] }[];
+  // Omitted entirely (not even an empty array) for a stop-to-stop search —
+  // captured traffic shows the backend's own UI sends just
+  // {sourceStopCode, destinationStopCode, allowClusteredStops} with no
+  // routeCodes key at all in that case, and returns candidate routes via
+  // alternateRouteCodes instead.
+  routeCodes?: { legOrder: number; routeCodes: string[] }[];
   sourceStopCode?: string;
   destinationStopCode?: string;
   allowClusteredStops?: boolean;

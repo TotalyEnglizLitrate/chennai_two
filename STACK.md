@@ -131,6 +131,38 @@ overhead RN already has). The plan for that:
   of hand-maintaining it) would remove the last manual-sync step between all
   three clients.
 
+## Point-to-point route search
+
+The route master snapshot's `ss` array (8200+ entries) is every bus stop
+city-wide — `{cd, nm, lt, ln, ad, pf, psc, vt}` (stop code, name, lat/lon,
+sub-area, "Towards X" platform note, parent-stop code, vehicle type). It's
+in the same snapshot already fetched for bus-number lookup, so
+`loadRouteMaster()` now caches and returns it alongside `lookup()`.
+
+`POST /multimodal/routeServiceability` — the same endpoint used for live
+tracking — also answers a completely different question when called with
+`{sourceStopCode, destinationStopCode, allowClusteredStops: true}` and no
+`routeCodes` at all: it returns `alternateRouteCodes`, every route code the
+backend itself knows connects those two stops. This is a much better
+"point to point" search than anything we could compute client-side from
+the stop/route data alone (it accounts for clustering, walking links
+between nearby stops, etc., that aren't visible in the static snapshot).
+
+The web UI's "Find routes between two stops" section: two stop-name
+inputs with a client-side filtered autocomplete (`web/src/stopSearch.ts`
+— a native `<datalist>` isn't usable at this stop count), a "Find routes"
+button that calls `routesBetweenStops()`, then fetches `frfsRoute()` for
+each candidate code (capped at `MAX_OVERLAY_ROUTES` = the color palette
+length, so one search can't fire dozens of calls or draw an illegible
+map) and draws all of them at once via `map.ts`'s new
+`RouteOverlayLayer` — one polyline + colored stop dots per route, with a
+matching color legend. Deliberately **static only**: it does not also
+live-poll every candidate route (that could mean 10 parallel
+`routeServiceability` calls per 5s tick, which is exactly the kind of
+fan-out that triggered the earlier `nearbyDrivers` rate-limit problem) —
+live tracking is still a separate, single-route action via the bus-number
+box above.
+
 ## Running it
 
     nix develop .#web

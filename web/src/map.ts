@@ -105,3 +105,69 @@ export class StopLayer {
     );
   }
 }
+
+// Distinct, readable on the light-gray basemap; cycles if there are more
+// candidate routes than colors (rare — routesBetweenStops results are
+// capped well below this length, see main.ts).
+export const ROUTE_OVERLAY_COLORS = [
+  "#e6194b",
+  "#3cb44b",
+  "#4363d8",
+  "#f58231",
+  "#911eb4",
+  "#42d4f4",
+  "#f032e6",
+  "#9a6324",
+  "#808000",
+  "#008080",
+];
+
+export interface OverlayRoute {
+  code: string;
+  shortName: string;
+  stops: RouteStop[];
+}
+
+/**
+ * Shows several routes' full paths at once, each in its own color — used by
+ * point-to-point search ("what buses go from A to B"), where there can be
+ * several genuinely different candidate routes to compare, unlike the
+ * single-route live-tracking view.
+ */
+export class RouteOverlayLayer {
+  private layers: L.Layer[] = [];
+
+  constructor(private map: L.Map) {}
+
+  show(routes: OverlayRoute[]) {
+    this.clear();
+    routes.forEach((route, i) => {
+      const color = ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
+      const ordered = [...route.stops].sort((a, b) => a.sequenceNum - b.sequenceNum);
+      const latlngs: L.LatLngTuple[] = ordered.map((s) => [s.lat, s.lon]);
+      this.layers.push(L.polyline(latlngs, { color, weight: 4, opacity: 0.7 }).addTo(this.map));
+      for (const stop of ordered) {
+        this.layers.push(
+          L.circleMarker([stop.lat, stop.lon], {
+            radius: 4,
+            color,
+            fillColor: color,
+            fillOpacity: 0.9,
+            weight: 1,
+          })
+            .bindTooltip(`${stop.name} — ${route.shortName}`)
+            .addTo(this.map),
+        );
+      }
+    });
+    const allPoints = routes.flatMap((r) => r.stops.map((s): L.LatLngTuple => [s.lat, s.lon]));
+    if (allPoints.length > 0) {
+      this.map.fitBounds(L.latLngBounds(allPoints), { padding: [30, 30] });
+    }
+  }
+
+  clear() {
+    for (const layer of this.layers) layer.remove();
+    this.layers = [];
+  }
+}

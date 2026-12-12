@@ -33,6 +33,20 @@
           Direction / branch
           <select id="route-variant"></select>
         </label>
+        <hr />
+        <h3>Find routes between two stops</h3>
+        <label>
+          From
+          <input id="origin-stop" type="text" placeholder="Start typing a stop name" autocomplete="off" />
+          <div id="origin-suggestions" class="suggestions" hidden></div>
+        </label>
+        <label>
+          To
+          <input id="destination-stop" type="text" placeholder="Start typing a stop name" autocomplete="off" />
+          <div id="destination-suggestions" class="suggestions" hidden></div>
+        </label>
+        <button id="find-routes">Find routes</button>
+        <div id="route-legend"></div>
         <button id="logout" type="button">Log out</button>
         <div id="status"></div>
       </div>
