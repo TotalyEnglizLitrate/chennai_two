@@ -85,6 +85,24 @@ every route code for it (one per direction/variant; a single number like
 headers either); `sdk/src/client.ts`'s `assetManifest()` wraps the one
 api.moving.tech call needed to find its current URL.
 
+**A bus number can mean several genuinely different routes — don't guess,
+let the user pick.** Stops shown for some bus numbers didn't match the
+route being asked for (e.g. "570ET", "19"), while others ("21G", "570",
+"515") looked fine. Checked the route master snapshot directly: a bus
+number isn't always just a forward/reverse pair of one path — "19" alone
+covers **9 distinct endpoint-pairs** (Thiruporur, Kannagi Nagar, Thyagaraya
+Nagar, Perumbakkam, Adyar, Kelambakkam, M.G.R.Koyambedu, in various
+combinations). Picking the first match (array order, effectively arbitrary)
+would silently show the wrong physical route whenever the variants aren't
+just direction-reversals of each other. Fixed by showing a "Direction /
+branch" picker (`web/index.html`'s `#route-variant` select) whenever a bus
+number has more than one match, labeled with each variant's long name;
+`web/src/main.ts` loads the first by default but switches cleanly (same
+generation-guarding as a route switch) when another is picked. Live
+tracking now follows only the one currently-shown variant, not a merge
+across all of them — merging would mix vehicles from physically different
+paths.
+
 **`/auth` rate limit escalates**: the first violation (retriggering it on
 every page reload while testing login) got a **600s (10 min)** cooldown; a
 further attempt during/soon after that escalated it to **10 hours**. Treat

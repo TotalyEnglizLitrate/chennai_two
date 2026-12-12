@@ -1,36 +1,47 @@
 import type { ChennaiOneClient, RouteMasterSnapshot } from "@chennai-one/sdk";
 
+export interface RouteVariant {
+  code: string; // the routeCode the rest of the API needs
+  longName: string; // e.g. "ISLAND GROUND To KILAMBAKKAM BUS TERMINUS" — shown to let the user pick
+}
+
 const CACHE_KEY = "chennai-one-web-route-master";
 
 interface Cached {
   sha256: string;
   builtAt: number;
-  // bus number (lowercased) -> every route code for that number (one per
-  // direction/variant — see RouteMasterEntry)
-  byShortName: Record<string, string[]>;
+  // bus number (lowercased) -> every distinct route variant for that
+  // number. A single bus number can legitimately cover several genuinely
+  // different endpoint-pairs, not just a forward/reverse of one path (e.g.
+  // "19" has 9 different destination pairs) — callers must let the user
+  // pick rather than guessing one.
+  byShortName: Record<string, RouteVariant[]>;
 }
 
-function buildIndex(snapshot: RouteMasterSnapshot): Record<string, string[]> {
-  const index: Record<string, string[]> = {};
+function buildIndex(snapshot: RouteMasterSnapshot): Record<string, RouteVariant[]> {
+  const index: Record<string, RouteVariant[]> = {};
   for (const route of snapshot.rs) {
     const key = route.sN.trim().toLowerCase();
-    (index[key] ??= []).push(route.cd);
+    const variants = (index[key] ??= []);
+    if (!variants.some((v) => v.code === route.cd)) {
+      variants.push({ code: route.cd, longName: route.lN });
+    }
   }
   return index;
 }
 
 /**
  * The app's full offline route master list (every bus number -> every
- * route code for it, all directions/variants) — found via /assetManifest,
- * hosted as a static JSON snapshot on a CDN (not api.moving.tech). This is
- * the real fix for bus-number lookup: it doesn't depend on a vehicle
- * currently being live nearby, unlike the nearbyDrivers-scan approach it
- * replaced (see STACK.md). Cached in localStorage by sha256 since it's
- * ~2.7MB and doesn't change often.
+ * route variant for it) — found via /assetManifest, hosted as a static
+ * JSON snapshot on a CDN (not api.moving.tech). This is the real fix for
+ * bus-number lookup: it doesn't depend on a vehicle currently being live
+ * nearby, unlike the nearbyDrivers-scan approach it replaced (see
+ * STACK.md). Cached in localStorage by sha256 since it's ~2.7MB and
+ * doesn't change often.
  */
 export async function loadRouteMaster(
   client: ChennaiOneClient,
-): Promise<{ lookup: (busNumber: string) => string[] | undefined }> {
+): Promise<{ lookup: (busNumber: string) => RouteVariant[] | undefined }> {
   const manifest = await client.assetManifest(["PUBLIC_TRANSPORT_DATA"]);
   const asset = manifest.assets.find((a) => a.assetType === "PUBLIC_TRANSPORT_DATA");
   if (!asset) throw new Error("PUBLIC_TRANSPORT_DATA asset not found in manifest");

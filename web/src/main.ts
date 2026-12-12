@@ -173,58 +173,88 @@ async function startMap() {
   // a newer click before applying its result.
   let currentGeneration = 0;
 
-  document.getElementById("load-route")!.addEventListener("click", async () => {
-    const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
-    if (!typed) return;
+  async function withGeneration(fn: (myGeneration: number) => Promise<void>) {
     const myGeneration = ++currentGeneration;
-
     try {
-      // "typed" might be a bus number (e.g. "7H") or already an internal
-      // route code (e.g. "205"). A bus number can map to several route
-      // codes (one per direction/variant) — poll all of them and merge, so
-      // "show me the 7H" shows buses going either way.
-      let routeCodes = routeMaster.lookup(typed);
-      if (routeCodes) {
-        statusEl.textContent = `Matched bus number "${typed}" → route code(s) ${routeCodes.join(", ")}.`;
-      } else {
-        routeCodes = [typed];
-        statusEl.textContent = `"${typed}" isn't a known bus number; trying it as a route code directly...`;
-      }
-
-      const displayRouteCode = routeCodes[0];
-      let route = routeCache.get(displayRouteCode);
-      if (!route) {
-        route = await client.frfsRoute(displayRouteCode);
-        routeCache.set(displayRouteCode, route);
-      }
-      if (myGeneration !== currentGeneration) return; // superseded by a newer click
-
-      stops.setStops(route.stops);
-      map.setView([route.startPoint.lat, route.startPoint.lon]);
-      statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
-      startPolling(route, routeCodes, myGeneration);
+      await fn(myGeneration);
     } catch (err) {
       if (myGeneration !== currentGeneration) return;
       if (!handleIfAuthError(err)) {
         statusEl.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}`;
       }
     }
-  });
+  }
 
-  function startPolling(route: RouteDetails, routeCodes: string[], myGeneration: number) {
+  const variantLabel = document.getElementById("route-variant-label")!;
+  const variantSelect = document.getElementById("route-variant") as HTMLSelectElement;
+
+  document.getElementById("load-route")!.addEventListener("click", () =>
+    withGeneration(async (myGeneration) => {
+      const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
+      if (!typed) return;
+      variantLabel.hidden = true;
+      variantSelect.innerHTML = "";
+
+      // "typed" might be a bus number (e.g. "7H") or already an internal
+      // route code (e.g. "205"). A bus number can genuinely map to several
+      // *different* routes, not just a forward/reverse of one path — e.g.
+      // "19" covers 9 distinct endpoint-pairs — so when there's more than
+      // one, show a picker instead of guessing which one the user meant.
+      const variants = routeMaster.lookup(typed);
+      if (!variants) {
+        statusEl.textContent = `"${typed}" isn't a known bus number; trying it as a route code directly...`;
+        await loadRoute(typed, myGeneration);
+        return;
+      }
+      if (variants.length > 1) {
+        for (const v of variants) {
+          const opt = document.createElement("option");
+          opt.value = v.code;
+          opt.textContent = `${v.longName} (${v.code})`;
+          variantSelect.appendChild(opt);
+        }
+        variantLabel.hidden = false;
+        statusEl.textContent = `"${typed}" has ${variants.length} direction(s)/branch(es) — showing the first; pick another above if needed.`;
+      } else {
+        statusEl.textContent = `Matched bus number "${typed}" → route code ${variants[0].code}.`;
+      }
+      await loadRoute(variants[0].code, myGeneration);
+    }),
+  );
+
+  variantSelect.addEventListener("change", () =>
+    withGeneration((myGeneration) => loadRoute(variantSelect.value, myGeneration)),
+  );
+
+  async function loadRoute(routeCode: string, myGeneration: number) {
+    let route = routeCache.get(routeCode);
+    if (!route) {
+      route = await client.frfsRoute(routeCode);
+      routeCache.set(routeCode, route);
+    }
+    if (myGeneration !== currentGeneration) return; // superseded by a newer click
+
+    stops.setStops(route.stops);
+    map.setView([route.startPoint.lat, route.startPoint.lon]);
+    statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
+    startPolling(route, routeCode, myGeneration);
+  }
+
+  function startPolling(route: RouteDetails, routeCode: string, myGeneration: number) {
     if (pollHandle) clearTimeout(pollHandle);
     liveBuses.clear(); // drop the previous route's markers immediately, don't wait for the next poll
     const poll = async () => {
       try {
-        // routeServiceability returns every live vehicle on a route in one
-        // call — no area-scanning needed (see STACK.md's "bus route
-        // lookup" note for how this was found). Merge across every
-        // direction/variant route code for this bus number.
-        const results = await Promise.all(routeCodes.map((code) => client.routeServiceability(code)));
+        // routeServiceability returns every live vehicle on this specific
+        // route (one direction/branch) in one call — no area-scanning
+        // needed (see STACK.md's "bus route lookup" note for how this was
+        // found). Only the one currently selected variant, since different
+        // variants are genuinely different physical paths, not the same
+        // route forward vs. reverse.
+        const res = await client.routeServiceability(routeCode);
         if (myGeneration !== currentGeneration) return; // a newer route was selected meanwhile
 
-        const vehicles: DisplayVehicle[] = results
-          .flatMap((res) => res.legs)
+        const vehicles: DisplayVehicle[] = res.legs
           .flatMap((leg) => leg.routeWithLiveVehicles)
           .flatMap((r) => r.liveVehicles)
           .map((v) => ({
