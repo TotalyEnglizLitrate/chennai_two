@@ -35,11 +35,14 @@ const stopIcon = L.divIcon({
 
 // bearing is compass degrees (0 = north, clockwise) — matches a CSS
 // rotate() applied to an upward-pointing arrow directly, no offset needed.
+// Bus numbers run up to 5 characters (e.g. "515ET") — size the box to the
+// label instead of a fixed width, or longer ones get clipped/misaligned.
 function busIcon(label: string, bearing: number) {
+  const width = 20 + label.length * 7;
   return L.divIcon({
     className: "bus-marker",
     html: `<span class="bus-arrow" style="transform: rotate(${bearing}deg)">&#9650;</span>${label}`,
-    iconSize: [36, 18],
+    iconSize: [width, 18],
   });
 }
 
