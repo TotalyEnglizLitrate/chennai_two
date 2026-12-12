@@ -139,6 +139,13 @@ sub-area, "Towards X" platform note, parent-stop code, vehicle type). It's
 in the same snapshot already fetched for bus-number lookup, so
 `loadRouteMaster()` now caches and returns it alongside `lookup()`.
 
+**Logged-out map.** `/assetManifest` needs a valid token (a bogus one gets
+`INVALID_TOKEN`), but the snapshot file it points to is fetchable without
+auth. So the site ships the bus stops as `web/public/stops.json`
+(`scripts/build_stops.py <snapshot-url-or-file>` regenerates it; the URL is
+in the manifest) and the landing page draws them with no login. Bus-number
+lookup still comes from the live route master after login.
+
 `POST /multimodal/routeServiceability` — the same endpoint used for live
 tracking — also answers a completely different question when called with
 `{sourceStopCode, destinationStopCode, allowClusteredStops: true}` and no
