@@ -50,13 +50,12 @@ relationship to the Namma Yatri cab-matching flow.
 ## Live traffic capture (emulator)
 
     nix develop .#emulator
-    emulator -avd chennai-gplay -no-snapshot &   # Play Store image; sign into your own Google account once
+    emulator -avd chennai -no-snapshot &   # non-gplay AVD — used to patch around Play restrictions
     mitmdump --listen-port 8082 -w capture/chennai.flow
 
 The Play-signed APK's own anti-tamper check (Play License Verification,
 shipped under `com.pairip.licensecheck`) refuses to run under a re-signed
-APK. To capture decrypted traffic without rooting the (deliberately
-non-rootable) Play system image:
+APK. To capture decrypted traffic:
 
 1. Decompile the installed `base.apk` + the device's native-lib split with
    `apktool d`.
