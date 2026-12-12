@@ -10,6 +10,33 @@ export interface LatLon {
   lon: number;
 }
 
+// GET /assetManifest
+export interface AssetManifestResponse {
+  assets: {
+    assetType: string;
+    publishedAt: string;
+    sha256: string;
+    url: string;
+    version: string;
+  }[];
+}
+
+// The route-master snapshot itself (fetched from an asset's `url` above, not
+// from api.moving.tech) — one entry per route *direction/variant*, so one
+// bus number (sN) can legitimately map to several route codes (cd).
+export interface RouteMasterEntry {
+  cd: string; // route code
+  sN: string; // bus number / shortName
+  lN: string; // long name ("A To B")
+  ibc?: string; // integratedBppConfigId
+  vt: string; // vehicle type, e.g. "BUS"
+}
+
+export interface RouteMasterSnapshot {
+  rs: RouteMasterEntry[]; // routes
+  ss: unknown[]; // stops (untyped — not needed yet)
+}
+
 // POST /auth
 export interface AuthRequest {
   mobileNumber: string;

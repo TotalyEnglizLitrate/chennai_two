@@ -1,5 +1,6 @@
 import { ChennaiOneClient, ApiError, type RouteDetails } from "@chennai-one/sdk";
 import { createMap, LiveBusLayer, StopLayer, type DisplayVehicle } from "./map.js";
+import { loadRouteMaster } from "./transitData.js";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -148,50 +149,50 @@ async function startMap() {
   const liveBuses = new LiveBusLayer(map);
   const stops = new StopLayer(map);
 
-  // Session-lifetime caches: both the bus-number→route-code match and a
-  // route's stop list are stable for the session, so repeat lookups of a
-  // route already seen shouldn't re-hit the API at all.
-  const shortNameCache = new Map<string, string>();
+  // Fetch once per session: the app's full offline route master list (bus
+  // number -> every route code for it, all directions/variants). This is
+  // what the shortName lookup should have been from the start — it doesn't
+  // depend on a vehicle being live nearby right now, unlike scanning
+  // nearbyDrivers (which is why e.g. "515B"/"515M" never resolved: real
+  // routes, just no live vehicle near the test point when tried).
+  statusEl.textContent = "Loading route data...";
+  const routeMaster = await loadRouteMaster(client).catch((err) => {
+    statusEl.textContent = `Failed to load route data: ${err instanceof Error ? err.message : String(err)}`;
+    throw err;
+  });
+  statusEl.textContent = "";
+
+  // Route details are stable for the session, so a route already looked up
+  // shouldn't re-hit the API.
   const routeCache = new Map<string, RouteDetails>();
 
   document.getElementById("load-route")!.addEventListener("click", async () => {
     const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
     if (!typed) return;
-    const typedKey = typed.toLowerCase();
 
     try {
-      let routeCode = typed;
-      const cachedCode = shortNameCache.get(typedKey);
-      if (cachedCode) {
-        routeCode = cachedCode;
-        statusEl.textContent = `Using cached match: "${typed}" → route code ${routeCode}.`;
+      // "typed" might be a bus number (e.g. "7H") or already an internal
+      // route code (e.g. "205"). A bus number can map to several route
+      // codes (one per direction/variant) — poll all of them and merge, so
+      // "show me the 7H" shows buses going either way.
+      let routeCodes = routeMaster.lookup(typed);
+      if (routeCodes) {
+        statusEl.textContent = `Matched bus number "${typed}" → route code(s) ${routeCodes.join(", ")}.`;
       } else {
-        statusEl.textContent = `Looking up "${typed}"...`;
-        // "typed" might be a bus number (e.g. "7H") or already an internal
-        // route code (e.g. "205") — there's no API that tells them apart,
-        // so try resolving it as a bus number first (via a live
-        // nearbyDrivers scan), and fall back to treating it as a route
-        // code directly if that finds nothing (it might just not have a
-        // live vehicle nearby right now).
-        const resolved = await client.resolveRouteCodeByShortName(center, typed);
-        if (resolved) {
-          shortNameCache.set(typedKey, resolved);
-          statusEl.textContent = `Matched bus number "${typed}" → route code ${resolved}.`;
-          routeCode = resolved;
-        } else {
-          statusEl.textContent = `No live bus numbered "${typed}" found nearby; trying it as a route code directly...`;
-        }
+        routeCodes = [typed];
+        statusEl.textContent = `"${typed}" isn't a known bus number; trying it as a route code directly...`;
       }
 
-      let route = routeCache.get(routeCode);
+      const displayRouteCode = routeCodes[0];
+      let route = routeCache.get(displayRouteCode);
       if (!route) {
-        route = await client.frfsRoute(routeCode);
-        routeCache.set(routeCode, route);
+        route = await client.frfsRoute(displayRouteCode);
+        routeCache.set(displayRouteCode, route);
       }
       stops.setStops(route.stops);
       map.setView([route.startPoint.lat, route.startPoint.lon]);
       statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
-      startPolling(route, routeCode);
+      startPolling(route, routeCodes);
     } catch (err) {
       if (!handleIfAuthError(err)) {
         statusEl.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -199,15 +200,17 @@ async function startMap() {
     }
   });
 
-  function startPolling(route: RouteDetails, routeCode: string) {
+  function startPolling(route: RouteDetails, routeCodes: string[]) {
     if (pollHandle) clearTimeout(pollHandle);
     const poll = async () => {
       try {
-        // routeServiceability returns every live vehicle on this route in
-        // one call — no area-scanning needed (see STACK.md's "bus route
-        // lookup" note for how this was found).
-        const res = await client.routeServiceability(routeCode);
-        const vehicles: DisplayVehicle[] = res.legs
+        // routeServiceability returns every live vehicle on a route in one
+        // call — no area-scanning needed (see STACK.md's "bus route
+        // lookup" note for how this was found). Merge across every
+        // direction/variant route code for this bus number.
+        const results = await Promise.all(routeCodes.map((code) => client.routeServiceability(code)));
+        const vehicles: DisplayVehicle[] = results
+          .flatMap((res) => res.legs)
           .flatMap((leg) => leg.routeWithLiveVehicles)
           .flatMap((r) => r.liveVehicles)
           .map((v) => ({

@@ -1,0 +1,61 @@
+import type { ChennaiOneClient, RouteMasterSnapshot } from "@chennai-one/sdk";
+
+const CACHE_KEY = "chennai-one-web-route-master";
+
+interface Cached {
+  sha256: string;
+  builtAt: number;
+  // bus number (lowercased) -> every route code for that number (one per
+  // direction/variant — see RouteMasterEntry)
+  byShortName: Record<string, string[]>;
+}
+
+function buildIndex(snapshot: RouteMasterSnapshot): Record<string, string[]> {
+  const index: Record<string, string[]> = {};
+  for (const route of snapshot.rs) {
+    const key = route.sN.trim().toLowerCase();
+    (index[key] ??= []).push(route.cd);
+  }
+  return index;
+}
+
+/**
+ * The app's full offline route master list (every bus number -> every
+ * route code for it, all directions/variants) — found via /assetManifest,
+ * hosted as a static JSON snapshot on a CDN (not api.moving.tech). This is
+ * the real fix for bus-number lookup: it doesn't depend on a vehicle
+ * currently being live nearby, unlike the nearbyDrivers-scan approach it
+ * replaced (see STACK.md). Cached in localStorage by sha256 since it's
+ * ~2.7MB and doesn't change often.
+ */
+export async function loadRouteMaster(
+  client: ChennaiOneClient,
+): Promise<{ lookup: (busNumber: string) => string[] | undefined }> {
+  const manifest = await client.assetManifest(["PUBLIC_TRANSPORT_DATA"]);
+  const asset = manifest.assets.find((a) => a.assetType === "PUBLIC_TRANSPORT_DATA");
+  if (!asset) throw new Error("PUBLIC_TRANSPORT_DATA asset not found in manifest");
+
+  const cachedRaw = localStorage.getItem(CACHE_KEY);
+  if (cachedRaw) {
+    const cached: Cached = JSON.parse(cachedRaw);
+    if (cached.sha256 === asset.sha256) {
+      return { lookup: (busNumber) => cached.byShortName[busNumber.trim().toLowerCase()] };
+    }
+  }
+
+  const proxiedUrl = asset.url.replace("https://ny.assets.juspay.in", "/transit-assets");
+  const res = await fetch(proxiedUrl);
+  if (!res.ok) throw new Error(`Failed to fetch route master snapshot: ${res.status}`);
+  const snapshot: RouteMasterSnapshot = await res.json();
+  const byShortName = buildIndex(snapshot);
+
+  const cached: Cached = { sha256: asset.sha256, builtAt: Date.now(), byShortName };
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(cached));
+  } catch {
+    // localStorage quota exceeded (~2.7MB snapshot) — fine, just means this
+    // session re-fetches next time instead of hitting the cache.
+  }
+
+  return { lookup: (busNumber) => byShortName[busNumber.trim().toLowerCase()] };
+}

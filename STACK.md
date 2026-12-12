@@ -68,6 +68,23 @@ call. No scanning, no rate-limit risk. `sdk/src/client.ts`'s
 `routeServiceability()` and `web/src/main.ts`'s polling now use this
 instead; `web/src/geo.ts`'s sampling code was deleted as a result.
 
+**Bus-number lookup: use the static route master snapshot, not a live
+scan.** Some bus numbers (e.g. "515B", "515M") never resolved while others
+("7H", "21G", "570ET") worked fine — not a bug, but a symptom of the
+previous approach (`resolveRouteCodeByShortName`, scanning live
+`nearbyDrivers` data for a matching vehicle): those routes are real, just
+without a live vehicle near the fixed test point at the time. The actual
+fix: `GET /assetManifest?assetTypes=["PUBLIC_TRANSPORT_DATA"]` points to a
+static JSON snapshot (hosted on `ny.assets.juspay.in`, not
+`api.moving.tech`, versioned by `sha256`/`publishedAt`) containing the
+app's **entire offline route master list** — every bus number mapped to
+every route code for it (one per direction/variant; a single number like
+"7H" legitimately has several). No live-presence dependency at all.
+`web/src/transitData.ts` fetches and caches it (~2.7MB, through
+`web/vite.config.ts`'s `/transit-assets` proxy — that CDN has no CORS
+headers either); `sdk/src/client.ts`'s `assetManifest()` wraps the one
+api.moving.tech call needed to find its current URL.
+
 **`/auth` rate limit escalates**: the first violation (retriggering it on
 every page reload while testing login) got a **600s (10 min)** cooldown; a
 further attempt during/soon after that escalated it to **10 hours**. Treat
