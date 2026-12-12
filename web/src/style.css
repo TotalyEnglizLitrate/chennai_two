@@ -308,16 +308,68 @@ dialog::backdrop {
   color: var(--muted);
 }
 
-.notice-list {
-  margin: 0 0 0.9rem;
-  padding-left: 1.1rem;
-  font-size: 0.9rem;
-  line-height: 1.5;
+.step-count {
+  font-size: 0.8rem;
   color: var(--ink-soft);
 }
 
-.notice-list li + li {
-  margin-top: 0.5rem;
+/* All slides share one grid cell so the dialog is as tall as the tallest and never jumps. */
+.slides {
+  display: grid;
+}
+
+.slide {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.slide.active {
+  visibility: visible;
+  animation: slide-in 0.18s ease-out;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+.slide p {
+  margin: 0 0 0.8rem;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.slide-dots {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: center;
+  margin: 0.4rem 0 1rem;
+}
+
+.slide-dots i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.slide-dots i.on {
+  background: var(--primary);
+}
+
+.slide-nav {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.slide-nav button {
+  flex: 1;
+}
+
+.slide-nav button[hidden] {
+  display: none;
 }
 
 label.check {
@@ -334,10 +386,6 @@ label.check input {
   flex: none;
   margin: 0;
   padding: 0;
-}
-
-#demo-notice-ok {
-  width: 100%;
 }
 
 dialog form button.primary {

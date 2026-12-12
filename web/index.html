@@ -150,17 +150,29 @@
     <dialog id="demo-notice" aria-labelledby="demo-notice-title">
       <div class="dialog-head">
         <h2 id="demo-notice-title">This is a demo instance</h2>
+        <span id="demo-step" class="step-count"></span>
       </div>
-      <ul class="notice-list">
-        <li>This site acts as a proxy: your requests pass through this server on their way to the Chennai One backend.</li>
-        <li>I don't log anything, but your data does pass through, including your phone number, login code and session token, so I could potentially see it.</li>
-        <li>Hosting your own copy is recommended. You're welcome to use this one.</li>
-      </ul>
-      <label class="check">
-        <input id="demo-notice-hide" type="checkbox" />
-        Don't show me again
-      </label>
-      <button id="demo-notice-ok" class="primary" type="button" autofocus>OK</button>
+      <div class="slides" aria-live="polite">
+        <section class="slide">
+          <p><strong>It's a proxy.</strong> Your requests pass through this server on their way to the Chennai One backend.</p>
+        </section>
+        <section class="slide">
+          <p><strong>I don't log anything,</strong> but your phone number, login code and session token do pass through, so I could potentially see them.</p>
+        </section>
+        <section class="slide">
+          <p><strong>Host your own.</strong> That's the recommended way. You're welcome to use this one.</p>
+          <label class="check">
+            <input id="demo-notice-hide" type="checkbox" />
+            Don't show me again
+          </label>
+        </section>
+      </div>
+      <div class="slide-dots" id="demo-dots"></div>
+      <div class="slide-nav">
+        <button id="demo-back" type="button">Back</button>
+        <button id="demo-next" class="primary" type="button">Next</button>
+        <button id="demo-notice-ok" class="primary" type="button">OK</button>
+      </div>
     </dialog>
 
     <dialog id="login-dialog" aria-labelledby="login-title">

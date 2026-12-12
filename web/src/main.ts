@@ -57,11 +57,10 @@ const loginStatusEl = document.getElementById("login-status")!;
 
 const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement;
 
-// First-visit notice about this being a demo instance that proxies requests.
+// First-visit notice, one point at a time; OK and "don't show again" only on the last.
 {
   const NOTICE_KEY = "chennai-two-demo-notice-dismissed";
   const dialog = document.getElementById("demo-notice") as HTMLDialogElement;
-  const hide = document.getElementById("demo-notice-hide") as HTMLInputElement;
   let dismissed = false;
   try {
     dismissed = localStorage.getItem(NOTICE_KEY) === "1";
@@ -69,7 +68,31 @@ const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement
     // storage unavailable: just show it
   }
   if (!dismissed) {
-    document.getElementById("demo-notice-ok")!.addEventListener("click", () => {
+    const slides = Array.from(dialog.querySelectorAll<HTMLElement>(".slide"));
+    const dots = document.getElementById("demo-dots")!;
+    const stepEl = document.getElementById("demo-step")!;
+    const back = document.getElementById("demo-back") as HTMLButtonElement;
+    const next = document.getElementById("demo-next") as HTMLButtonElement;
+    const ok = document.getElementById("demo-notice-ok") as HTMLButtonElement;
+    const hide = document.getElementById("demo-notice-hide") as HTMLInputElement;
+    slides.forEach(() => dots.append(document.createElement("i")));
+    let step = 0;
+    let acknowledged = false;
+    const show = (n: number) => {
+      step = Math.max(0, Math.min(slides.length - 1, n));
+      const last = step === slides.length - 1;
+      slides.forEach((el, i) => el.classList.toggle("active", i === step));
+      Array.from(dots.children).forEach((d, i) => d.classList.toggle("on", i <= step));
+      stepEl.textContent = `${step + 1} / ${slides.length}`;
+      back.hidden = step === 0;
+      next.hidden = last;
+      ok.hidden = !last;
+      (last ? ok : next).focus();
+    };
+    back.addEventListener("click", () => show(step - 1));
+    next.addEventListener("click", () => show(step + 1));
+    ok.addEventListener("click", () => {
+      acknowledged = true;
       if (hide.checked) {
         try {
           localStorage.setItem(NOTICE_KEY, "1");
@@ -79,7 +102,16 @@ const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement
       }
       dialog.close();
     });
+    // Esc would skip the slides; Chrome ignores cancel's preventDefault before any click.
+    dialog.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") e.preventDefault();
+    });
+    dialog.addEventListener("cancel", (e) => e.preventDefault());
+    dialog.addEventListener("close", () => {
+      if (!acknowledged) dialog.showModal();
+    });
     dialog.showModal();
+    show(0);
   }
 }
 const loginOpenBtn = document.getElementById("login-open")!;
