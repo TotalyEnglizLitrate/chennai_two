@@ -166,9 +166,17 @@ async function startMap() {
   // shouldn't re-hit the API.
   const routeCache = new Map<string, RouteDetails>();
 
+  // Switching routes while a lookup/poll for the previous one is still
+  // in flight could let its late-arriving response overwrite the new
+  // route's markers/stops (it was still "seen" as far as that stale call
+  // knew) — every async step below checks this hasn't been superseded by
+  // a newer click before applying its result.
+  let currentGeneration = 0;
+
   document.getElementById("load-route")!.addEventListener("click", async () => {
     const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
     if (!typed) return;
+    const myGeneration = ++currentGeneration;
 
     try {
       // "typed" might be a bus number (e.g. "7H") or already an internal
@@ -189,19 +197,23 @@ async function startMap() {
         route = await client.frfsRoute(displayRouteCode);
         routeCache.set(displayRouteCode, route);
       }
+      if (myGeneration !== currentGeneration) return; // superseded by a newer click
+
       stops.setStops(route.stops);
       map.setView([route.startPoint.lat, route.startPoint.lon]);
       statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
-      startPolling(route, routeCodes);
+      startPolling(route, routeCodes, myGeneration);
     } catch (err) {
+      if (myGeneration !== currentGeneration) return;
       if (!handleIfAuthError(err)) {
         statusEl.textContent = `Failed: ${err instanceof Error ? err.message : String(err)}`;
       }
     }
   });
 
-  function startPolling(route: RouteDetails, routeCodes: string[]) {
+  function startPolling(route: RouteDetails, routeCodes: string[], myGeneration: number) {
     if (pollHandle) clearTimeout(pollHandle);
+    liveBuses.clear(); // drop the previous route's markers immediately, don't wait for the next poll
     const poll = async () => {
       try {
         // routeServiceability returns every live vehicle on a route in one
@@ -209,6 +221,8 @@ async function startMap() {
         // lookup" note for how this was found). Merge across every
         // direction/variant route code for this bus number.
         const results = await Promise.all(routeCodes.map((code) => client.routeServiceability(code)));
+        if (myGeneration !== currentGeneration) return; // a newer route was selected meanwhile
+
         const vehicles: DisplayVehicle[] = results
           .flatMap((res) => res.legs)
           .flatMap((leg) => leg.routeWithLiveVehicles)
@@ -222,6 +236,7 @@ async function startMap() {
         liveBuses.update(vehicles);
         statusEl.textContent = `${route.shortName}: ${vehicles.length} live bus(es) on this route.`;
       } catch (err) {
+        if (myGeneration !== currentGeneration) return;
         if (handleIfAuthError(err)) return; // stop polling, we're logged out
         const message = err instanceof Error ? err.message : String(err);
         const retryAfterSec = parseRetryAfterSeconds(message);
@@ -234,7 +249,9 @@ async function startMap() {
         }
         statusEl.textContent = `Poll failed: ${message}`;
       }
-      pollHandle = setTimeout(poll, POLL_INTERVAL_MS);
+      if (myGeneration === currentGeneration) {
+        pollHandle = setTimeout(poll, POLL_INTERVAL_MS);
+      }
     };
     poll();
   }

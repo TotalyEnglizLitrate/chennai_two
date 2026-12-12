@@ -84,6 +84,12 @@ export class LiveBusLayer {
       }
     }
   }
+
+  /** Drops every marker — call when switching to a different route. */
+  clear() {
+    for (const marker of this.markers.values()) marker.remove();
+    this.markers.clear();
+  }
 }
 
 /** Clears the previous route's stop markers before drawing the new route's. */
