@@ -1,4 +1,4 @@
-import { ChennaiOneClient, ApiError, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, BUS_SERVICE_TIERS, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -580,27 +580,50 @@ async function startMap() {
     }
   }
 
-  // Poll the payment until its status leaves PENDING (or ~10 min pass), then
-  // fetch the booking itself. Only PENDING has been observed, so any other
-  // status is shown as-is rather than interpreted.
+  // A journey counts as paid/ticketed once any non-Walk leg has left the
+  // "Initial" booking state (captured: bus legs go Initial/BOOKING_PENDING ->
+  // FRFSTicket/ACTIVE). paymentStatus alone isn't enough: in captured traffic
+  // it still said PENDING while booking/info already showed ticketed legs.
+  // Taxi legs are excluded: they sit in "TaxiEstimate" without any ticket.
+  const isTicketed = (info: InitiatedJourney) =>
+    info.legs.some((l) => l.travelMode !== "Walk" && l.travelMode !== "Taxi" && l.bookingStatus.tag !== "Initial");
+
+  const legStateText = (info: InitiatedJourney) =>
+    info.legs
+      .filter((l) => l.travelMode !== "Walk")
+      .map((l) => `${l.travelMode} ${typeof l.bookingStatus.contents === "string" ? l.bookingStatus.contents : l.bookingStatus.tag}`)
+      .join(", ");
+
+  // Each tick: paymentStatus (catches an explicit failure) then booking/info
+  // (catches the actual ticketing). Stops when the legs are ticketed, the
+  // payment reports something other than PENDING, or ~10 min pass. Only
+  // PENDING has been observed from paymentStatus, so other values are shown
+  // as-is rather than interpreted.
   function watchJourney(journeyId: string, startedAt: number) {
     if (journeyPollHandle) clearTimeout(journeyPollHandle);
     const tick = async () => {
       try {
         const st = await client.journeyPaymentStatus(journeyId);
         logBooking("journey-status", st);
-        if (st.paymentOrder.status === "PENDING") {
-          if (Date.now() - startedAt > 10 * 60_000) {
-            journeyStatusEl.textContent = "Still awaiting payment — stopped checking.";
-            return;
-          }
-          journeyPollHandle = setTimeout(tick, 5000);
-          return;
-        }
         const info = (await client.bookingInfo(journeyId)) as unknown as InitiatedJourney;
         logBooking("journey-info", info);
-        journeyStatusEl.textContent = `Payment ${st.paymentOrder.status}. Journey ${info.journeyStatus}: ${info.legs.map((l) => `${l.travelMode} ${typeof l.bookingStatus.contents === "string" ? l.bookingStatus.contents : l.bookingStatus.tag}`).join(", ")}.`;
-        void refreshMyTickets();
+
+        if (isTicketed(info)) {
+          journeyStatusEl.textContent = `Booked and paid. Journey ${info.journeyStatus}: ${legStateText(info)}. Find it under My tickets.`;
+          void refreshMyTickets();
+          return;
+        }
+        if (st.paymentOrder.status !== "PENDING") {
+          journeyStatusEl.textContent = `Payment ${st.paymentOrder.status}; journey ${info.journeyStatus}: ${legStateText(info)}.`;
+          void refreshMyTickets();
+          return;
+        }
+        if (Date.now() - startedAt > 10 * 60_000) {
+          journeyStatusEl.textContent = "Still awaiting payment — stopped checking.";
+          return;
+        }
+        journeyStatusEl.textContent = "Waiting for payment...";
+        journeyPollHandle = setTimeout(tick, 5000);
       } catch (err) {
         if (handleIfAuthError(err)) return;
         const message = err instanceof Error ? err.message : String(err);
@@ -670,7 +693,16 @@ async function startMap() {
     ticketEl.hidden = false;
   }
 
-  for (const el of [fromSel, toSel, qtyInput]) el.addEventListener("change", resetQuote);
+  const tierSel = document.getElementById("ticket-tier") as HTMLSelectElement;
+  tierSel.replaceChildren(
+    ...BUS_SERVICE_TIERS.map((t) => {
+      const opt = document.createElement("option");
+      opt.value = t.type;
+      opt.textContent = t.name;
+      return opt;
+    }),
+  );
+  for (const el of [fromSel, toSel, qtyInput, tierSel]) el.addEventListener("change", resetQuote);
 
   document.getElementById("ticket-fare")!.addEventListener("click", async () => {
     if (!ticketRoute) return;
@@ -687,11 +719,18 @@ async function startMap() {
         toStationCode: toSel.value,
         routeCode: ticketRoute.code,
         quantity,
+        serviceTier: tierSel.value,
         imeiNumber: getDeviceToken(),
       });
-      const quote = res.quotes[0];
+      // Don't trust the search to honour the tier: only Ordinary has been
+      // seen in captured searches. Use a quote of exactly the chosen tier.
+      const tierName = tierSel.selectedOptions[0]?.textContent ?? tierSel.value;
+      const quote = res.quotes.find((q) => q.serviceTierType === tierSel.value);
       if (!quote) {
-        ticketStatusEl.textContent = "No fare available for that stop pair.";
+        const offered = [...new Set(res.quotes.map((q) => q.serviceTierName))];
+        ticketStatusEl.textContent = offered.length
+          ? `No ${tierName} fare for that stop pair. Offered instead: ${offered.join(", ")} — pick one of those.`
+          : `No ${tierName} fare for that stop pair on this route.`;
         return;
       }
       currentQuote = quote;

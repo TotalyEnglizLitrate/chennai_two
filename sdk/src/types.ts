@@ -187,12 +187,28 @@ export interface Money {
   currency: string; // "INR"
 }
 
+/**
+ * Bus service tiers seen in captured traffic. `type` is what the API takes
+ * (frfsSearch's serviceTier / newServiceTiers); `name` is the label the app
+ * shows (EXECUTIVE is branded "Delux"). Only ORDINARY has ever been sent to
+ * /frfs/search in a capture — the others are what live vehicles and
+ * getLegTierOptions report, so treat a search with them as unverified and
+ * check the returned quote's serviceTierType.
+ */
+export const BUS_SERVICE_TIERS = [
+  { type: "ORDINARY", name: "Ordinary" },
+  { type: "EXECUTIVE", name: "Delux" },
+  { type: "AC", name: "AC" },
+] as const;
+
+export type BusServiceTier = (typeof BUS_SERVICE_TIERS)[number]["type"];
+
 export interface FrfsSearchRequest {
   fromStationCode: string;
   toStationCode: string;
   routeCode: string;
   quantity: number;
-  serviceTier: string; // e.g. "ORDINARY"
+  serviceTier: string; // see BUS_SERVICE_TIERS; default "ORDINARY"
   platformType: "MULTIMODAL";
   /** Per-install device id the app sends (named imeiNumber by the backend). */
   imeiNumber: string;
