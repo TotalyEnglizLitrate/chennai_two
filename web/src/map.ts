@@ -16,10 +16,13 @@ export interface DisplayVehicle {
 }
 
 export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
-  const map = L.map(elementId).setView([center.lat, center.lon], 14);
+  // fadeAnimation off: no per-tile opacity transitions (costly in phone WebViews).
+  const map = L.map(elementId, { fadeAnimation: false }).setView([center.lat, center.lon], 14);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     attribution: "&copy; OpenStreetMap contributors",
     maxZoom: 19,
+    updateWhenZooming: false, // don't fetch tiles for the in-between zoom levels of a pinch
+    keepBuffer: 3,
   }).addTo(map);
   // On phones the bottom sheet covers the bottom-right corner, and the OSM
   // attribution has to stay visible — move it to the top right.
@@ -251,9 +254,14 @@ const CLUSTER_CELL_PX = 50;
 export class AllStopsLayer {
   private group = L.layerGroup();
   private visible = false;
-  private renderer = L.canvas({ padding: 0.5 });
+  // A padding of 0.5 makes the canvas 4x the viewport's pixels, which is heavy at
+  // phone pixel ratios; 0.2 still covers a normal drag before moveend redraws it.
+  private renderer = L.canvas({ padding: 0.2 });
   private stops: StopMasterEntry[];
   private rebuildBound = () => this.rebuild();
+  // The cluster bubbles are DOM markers; animating ~200 of them through a zoom
+  // is what hitches, so drop them for the animation and rebuild at moveend.
+  private hideBound = () => this.group.clearLayers();
 
   constructor(
     private map: L.Map,
@@ -269,9 +277,11 @@ export class AllStopsLayer {
     if (visible) {
       this.group.addTo(this.map);
       this.map.on("moveend", this.rebuildBound); // also fires after zoom
+      this.map.on("zoomstart", this.hideBound);
       this.rebuild();
     } else {
       this.map.off("moveend", this.rebuildBound);
+      this.map.off("zoomstart", this.hideBound);
       this.group.clearLayers();
       this.group.remove();
     }
