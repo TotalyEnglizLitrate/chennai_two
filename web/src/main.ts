@@ -1,5 +1,12 @@
-import { ChennaiOneClient, ApiError } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, type RouteDetails, type TrackedVehicle } from "@chennai-one/sdk";
 import { createMap, LiveBusLayer, StopLayer } from "./map.js";
+import { sampleRouteCenters } from "./geo.js";
+
+// Covers the whole route with circles that don't overlap (see geo.ts),
+// capped so one poll never fans out into more than this many parallel
+// nearbyDrivers calls.
+const SAMPLE_RADIUS_METERS = 2000;
+const MAX_SAMPLE_POINTS = 8;
 
 // Headers the real backend expects alongside `token` (see README's "Base
 // URL and headers" section / openapi.json's header components). The
@@ -141,28 +148,46 @@ async function startMap() {
   const liveBuses = new LiveBusLayer(map);
   const stops = new StopLayer(map);
 
+  // Session-lifetime caches: both the bus-number→route-code match and a
+  // route's stop list are stable for the session, so repeat lookups of a
+  // route already seen shouldn't re-hit the API at all.
+  const shortNameCache = new Map<string, string>();
+  const routeCache = new Map<string, RouteDetails>();
+
   document.getElementById("load-route")!.addEventListener("click", async () => {
     const typed = (document.getElementById("route-code") as HTMLInputElement).value.trim();
     if (!typed) return;
+    const typedKey = typed.toLowerCase();
 
     try {
-      statusEl.textContent = `Looking up "${typed}"...`;
-      // "typed" might be a bus number (e.g. "7H") or already an internal
-      // route code (e.g. "205") — there's no API that tells them apart, so
-      // try resolving it as a bus number first (via a live nearbyDrivers
-      // scan), and fall back to treating it as a route code directly if
-      // that finds nothing (it might just not have a live vehicle nearby
-      // right now).
       let routeCode = typed;
-      const resolved = await client.resolveRouteCodeByShortName(center, typed);
-      if (resolved) {
-        statusEl.textContent = `Matched bus number "${typed}" → route code ${resolved}.`;
-        routeCode = resolved;
+      const cachedCode = shortNameCache.get(typedKey);
+      if (cachedCode) {
+        routeCode = cachedCode;
+        statusEl.textContent = `Using cached match: "${typed}" → route code ${routeCode}.`;
       } else {
-        statusEl.textContent = `No live bus numbered "${typed}" found nearby; trying it as a route code directly...`;
+        statusEl.textContent = `Looking up "${typed}"...`;
+        // "typed" might be a bus number (e.g. "7H") or already an internal
+        // route code (e.g. "205") — there's no API that tells them apart,
+        // so try resolving it as a bus number first (via a live
+        // nearbyDrivers scan), and fall back to treating it as a route
+        // code directly if that finds nothing (it might just not have a
+        // live vehicle nearby right now).
+        const resolved = await client.resolveRouteCodeByShortName(center, typed);
+        if (resolved) {
+          shortNameCache.set(typedKey, resolved);
+          statusEl.textContent = `Matched bus number "${typed}" → route code ${resolved}.`;
+          routeCode = resolved;
+        } else {
+          statusEl.textContent = `No live bus numbered "${typed}" found nearby; trying it as a route code directly...`;
+        }
       }
 
-      const route = await client.frfsRoute(routeCode);
+      let route = routeCache.get(routeCode);
+      if (!route) {
+        route = await client.frfsRoute(routeCode);
+        routeCache.set(routeCode, route);
+      }
       stops.setStops(route.stops);
       map.setView([route.startPoint.lat, route.startPoint.lon]);
       statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
@@ -174,20 +199,32 @@ async function startMap() {
     }
   });
 
-  function startPolling(route: Awaited<ReturnType<typeof client.frfsRoute>>, routeCode: string) {
+  function startPolling(route: RouteDetails, routeCode: string) {
     if (pollHandle) clearTimeout(pollHandle);
+    // A single circle around the route's start point only sees vehicles
+    // currently near that one end — on anything longer than the search
+    // radius, that's most of the route invisible, which is why routes kept
+    // showing 0-1 live buses. Scan a spread of non-overlapping points along
+    // the whole route instead and merge the results.
+    const centers = sampleRouteCenters(route.stops, SAMPLE_RADIUS_METERS, MAX_SAMPLE_POINTS);
     const poll = async () => {
       try {
-        const res = await client.nearbyDrivers({
-          location: { lat: route.startPoint.lat, lon: route.startPoint.lon },
-          radius: 5000,
-          travelMode: "Bus",
-        });
-        const vehicles = res.vehicleDataBuckets
-          .flatMap((b) => b.vehicleInfo.contents.vehicles)
-          .filter((v) => v.routeCode === routeCode);
+        const results = await Promise.all(
+          centers.map((location) =>
+            client.nearbyDrivers({ location, radius: SAMPLE_RADIUS_METERS, travelMode: "Bus" }),
+          ),
+        );
+        const byVehicleNumber = new Map<string, TrackedVehicle>();
+        for (const res of results) {
+          for (const v of res.vehicleDataBuckets.flatMap((b) => b.vehicleInfo.contents.vehicles)) {
+            if (v.routeCode === routeCode) byVehicleNumber.set(v.vehicleNumber, v);
+          }
+        }
+        const vehicles = [...byVehicleNumber.values()];
         liveBuses.update(vehicles);
-        statusEl.textContent = `${route.shortName}: ${vehicles.length} live bus(es) on this route.`;
+        statusEl.textContent =
+          `${route.shortName}: ${vehicles.length} live bus(es) on this route ` +
+          `(scanned ${centers.length} point(s) along it).`;
       } catch (err) {
         if (handleIfAuthError(err)) return; // stop polling, we're logged out
         statusEl.textContent = `Poll failed: ${(err as Error).message}`;
