@@ -1,8 +1,13 @@
 # Chennai One (in.mobility.cumta 3.7.2) API recon
 
-Static reverse engineering only; nothing here was verified against the live service.
+Reverse engineering of the CUMTA/MTC "Chennai One" app's API, combining static
+analysis of the decompiled Hermes bundle with real traffic captured from a
+patched build running on an emulator. `openapi.json` is the result: 215
+operations across 210 paths, of which 50 now carry real, captured
+request/response schemas (types only, redacted — see "Live traffic capture"
+below), including 8 with a documented non-2xx error case.
 
-    nix develop                      # apkeditor, apktool, jadx, hbc-decompiler (pinned), ...
+    nix develop                      # apkeditor, apktool, jadx, hermes-dec (pinned), ...
     apkeditor m -i apk/splits -o apk/chennai_one_merged.apk
     apktool d apk/chennai_one_merged.apk -o out/apktool
     hbc-decompiler out/apktool/assets/index.android.bundle out/bundle.js
@@ -15,6 +20,32 @@ Static reverse engineering only; nothing here was verified against the live serv
 `x-bundle-version`, `x-config-version`, `x-device`, `x-package`, `x-rn-version`,
 `session_id`; `x-language` and `x-sdk-authorization` on specific endpoints.
 Branches are ignored by the extractor, so optional query params show as present.
+
+## Architecture: four backend providers behind one API
+
+The app is built on a Beckn/ONDC-style open multimodal layer
+(`multimodalSearch` / `rideSearch` / `multimodal/{journeyId}/...`) that
+federates several independent, unrelated backend providers rather than
+running its own single ticketing system:
+
+- **Bus** — `providerName: "Direct Multimodal Services"`, CUMTA/MTC's own
+  direct FRFS (Fixed Route Fare System) integration. This is what the
+  Bus OTP / ticket-activation flow below talks to.
+- **Metro** and **Suburban rail (MRTS/"Subway")** — each `vehicleType` gets
+  its own distinct `integratedBppConfigId` in `frfs/route/{routeCode}`
+  responses (a different Beckn Provider Platform id per mode), i.e. CMRL and
+  MRTS are each separately integrated, not the same backend as the bus.
+- **Cab/auto** — `agencyName: "Namma Yatri"`. Only this part of the API
+  (`POST /rideSearch?enableSyncSearch=true`, a standalone endpoint distinct
+  from the journey-planner's own `estimates`) is backed by the open-source
+  Namma Yatri ride-hailing network. Its responses include a `quotes` array
+  that only fills in once a real nearby driver accepts the search — in an
+  emulator with no real driver supply nearby, `quotes` and `paymentMethods`
+  stay empty forever and the ride can never actually be booked, which is
+  expected marketplace behavior, not a bug or a gated feature.
+
+Nothing here shares state with anything else: activating a bus ticket has no
+relationship to the Namma Yatri cab-matching flow.
 
 ## Live traffic capture (emulator)
 
@@ -36,16 +67,42 @@ non-rootable) Play system image:
    .attachBaseContext` makes to `LicenseClient.checkLicense(...)` — this is
    the single call that would otherwise close the app. The method was
    `void`, so removing it is a no-op shim, not a behavior change elsewhere.
-4. `apktool b`, `apksigner sign` with a throwaway debug key, `adb install -r`.
-5. `adb shell settings put global http_proxy 10.0.2.2:<port>`,
+4. Optionally, to screenshot otherwise-protected screens (payment, ticket
+   activation), neutralize the 4 `addFlags(0x2000)` (`FLAG_SECURE`) call
+   sites in `com/screenguard/o.smali` (a bundled `react-native-screen-guard`),
+   turning them into no-ops. Leave the sibling `clearFlags(0x2000)` method
+   alone.
+5. `apktool b`, `apksigner sign` with a throwaway debug key, `adb install -r`.
+6. `adb shell settings put global http_proxy 10.0.2.2:<port>`,
    `adb emu geo fix <lon> <lat>` to put the emulator in Chennai.
 
-Then:
+Then, after each capture session:
 
-    python3 -I scripts/dump_flows.py capture/chennai.flow out/captured_flows.json   # needs mitmproxy's own python env
+    python3 -I scripts/dump_flows_addon.py capture/chennai.flow out/captured_flows.json   # needs mitmproxy's own python env
     python3 -I scripts/merge_captured.py out/captured_flows.json openapi.json openapi.json
 
 `merge_captured.py` only copies field **types**, never literal values, into
 the spec — captured flows contain the real account's phone number, OTP,
 device IDs and home-area GPS, so `capture/` and `out/captured_flows.json`
-must stay gitignored and out of `openapi.json`.
+must stay gitignored and out of `openapi.json`. After every merge, grep
+`openapi.json` for the real literals seen in the capture (phone number, OTP,
+token, GPS, vehicle/ticket codes) to confirm none leaked through before
+committing.
+
+## Bus OTP / ticket activation
+
+The "Bus OTP" shown on the active-ticket screen ("look for it inside the bus
+or ask the conductor") is **not** a secret or a rotating code — it is simply
+the bus's own vehicle/fleet number (a static plate-style code, letter
+followed by digits, e.g. `J1181`), which the app already exposes to any user
+via its live vehicle-tracking responses (`nearbyDrivers`, `identifyNearByBus`,
+etc., field `vehicleNumber`). Activation is:
+
+    POST /multimodal/{journeyId}/order/{legOrder}/subleg/{subLegOrder}/setOnboardedVehicleDetails
+    {"vehicleNumber": "J1181"}
+
+The server validates the vehicle actually belongs to the ticket's route and
+service tier — e.g. submitting an AC-tier vehicle's number against an
+Ordinary-tier ticket returns `400 VEHICLE_SERVICE_TIER_UNSERVICEABLE`. A
+success response returns the full updated journey object (fare, stops,
+ticket QR payload, etc.) with `bookingStatus` moving to `FEEDBACK_PENDING`.
