@@ -1,4 +1,4 @@
-import { ChennaiOneClient, ApiError, type BookedJourney, type FrfsQuote, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, type BookedJourney, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -251,6 +251,16 @@ async function startMap() {
     withGeneration((myGeneration) => loadRoute(variantSelect.value, myGeneration)),
   );
 
+  /** route code (and its backend-listed alternates) -> boarding/alighting stops of a journey's bus leg. */
+  function legPairs(busLegs: PinSearchBusLeg[]): Map<string, { from: string; to: string }> {
+    const pairs = new Map<string, { from: string; to: string }>();
+    for (const leg of busLegs) {
+      const pair = { from: leg.fromStationCode, to: leg.toStationCode };
+      for (const code of [leg.routeCode, ...leg.alternateRouteCodes]) if (!pairs.has(code)) pairs.set(code, pair);
+    }
+    return pairs;
+  }
+
   const stopByCode = new Map(routeMaster.stops.map((st) => [st.cd, st]));
 
   /**
@@ -259,7 +269,11 @@ async function startMap() {
    * null if a newer action superseded this one meanwhile. Capped at the
    * palette length so one search can't fan out into dozens of calls.
    */
-  async function showRouteCodes(allCodes: string[], myGeneration: number): Promise<string | null> {
+  async function showRouteCodes(
+    allCodes: string[],
+    myGeneration: number,
+    pairs?: Map<string, { from: string; to: string }>,
+  ): Promise<string | null> {
     const codes = allCodes.slice(0, MAX_OVERLAY_ROUTES);
     const routes = await Promise.all(
       codes.map(async (code) => {
@@ -274,12 +288,44 @@ async function startMap() {
     if (myGeneration !== currentGeneration) return null;
 
     routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
-    routeLegend.innerHTML = routes
-      .map(
-        (r, i) =>
-          `<div class="legend-item"><span class="legend-swatch" style="background:${ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length]}"></span>${r.shortName}: ${r.longName}</div>`,
-      )
-      .join("");
+    routeLegend.replaceChildren(
+      ...routes.map((r, i) => {
+        const item = document.createElement("div");
+        item.className = "legend-item";
+        const swatch = document.createElement("span");
+        swatch.className = "legend-swatch";
+        swatch.style.background = ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
+        const label = document.createElement("span");
+        label.textContent = `${r.shortName}: ${r.longName}`; // API strings: textContent only
+        item.append(swatch, label);
+
+        // Booking = a single bus ticket on this route between the searched
+        // boarding/alighting stops (the buy flow below). Only offered when
+        // the pair is on this route and in its direction of travel.
+        const pair = pairs?.get(r.code);
+        const seq = (code: string) => r.stops.find((st) => st.code === code)?.sequenceNum;
+        const fromSeq = pair && seq(pair.from);
+        const toSeq = pair && seq(pair.to);
+        const book = document.createElement("button");
+        book.type = "button";
+        book.className = "book-route";
+        book.textContent = "Book";
+        if (pair && fromSeq !== undefined && toSeq !== undefined && fromSeq >= toSeq) {
+          book.disabled = true;
+          book.title = "This route runs the other way between those stops";
+        } else {
+          book.addEventListener("click", () => {
+            showTicketSection(r, pair && fromSeq !== undefined && toSeq !== undefined ? pair : undefined);
+            ticketEl.scrollIntoView({ block: "nearest" });
+            ticketStatusEl.textContent = pair
+              ? `Booking ${r.shortName}: check the stops, then press Get fare.`
+              : `Booking ${r.shortName}: pick your boarding and destination stops, then press Get fare.`;
+          });
+        }
+        item.append(book);
+        return item;
+      }),
+    );
     const omitted = allCodes.length - codes.length;
     return `${codes.length} route(s) shown${omitted > 0 ? ` (${omitted} more omitted)` : ""}.`;
   }
@@ -357,7 +403,8 @@ async function startMap() {
 
       const direct = result.alternateRouteCodes ?? [];
       if (direct.length > 0) {
-        const summary = await showRouteCodes(direct, myGeneration);
+        const pair = { from: originStopCode, to: destinationStopCode };
+        const summary = await showRouteCodes(direct, myGeneration, new Map(direct.map((c) => [c, pair])));
         if (summary) statusEl.textContent = `${summary} Live tracking isn't shown for point-to-point search yet — pick one bus number above to track it live.`;
         return;
       }
@@ -378,7 +425,7 @@ async function startMap() {
         statusEl.textContent = `No direct route, and the journey search found no bus routes either (${viaPins.journeys.length} journey(s) returned).`;
         return;
       }
-      const summary = await showRouteCodes(viaPins.routeCodes, myGeneration);
+      const summary = await showRouteCodes(viaPins.routeCodes, myGeneration, legPairs(viaPins.busLegs));
       if (summary) statusEl.textContent = `No direct route. ${summary} These come from a journey search, so reaching the destination may need a transfer or a walk.`;
     }),
   );
@@ -436,7 +483,7 @@ async function startMap() {
         statusEl.textContent = `No bus routes found between those pins (${result.journeys.length} journey(s) returned, none using a bus).`;
         return;
       }
-      const summary = await showRouteCodes(result.routeCodes, myGeneration);
+      const summary = await showRouteCodes(result.routeCodes, myGeneration, legPairs(result.busLegs));
       if (summary) statusEl.textContent = summary;
     }),
   );
@@ -472,7 +519,7 @@ async function startMap() {
     ticketStatusEl.textContent = "";
   }
 
-  function showTicketSection(route: RouteDetails) {
+  function showTicketSection(route: RouteDetails, preset?: { from: string; to: string }) {
     if (ticketRoute?.code !== route.code) {
       if (bookingPollHandle) clearTimeout(bookingPollHandle);
       ticketStatusEl.textContent = "";
@@ -492,6 +539,10 @@ async function startMap() {
       );
     }
     toSel.selectedIndex = Math.max(0, ordered.length - 1);
+    if (preset) {
+      fromSel.value = preset.from;
+      toSel.value = preset.to;
+    }
     ticketEl.hidden = false;
   }
 
