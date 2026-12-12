@@ -1,4 +1,4 @@
-import { ChennaiOneClient, ApiError, type BookedJourney, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -765,99 +765,113 @@ async function startMap() {
 
   const myTicketsEl = document.getElementById("my-tickets")!;
 
-  function ticketCard(journey: BookedJourney): HTMLElement | null {
-    const leg = journey.legs[0];
-    const info = leg?.legExtraInfo?.contents;
-    if (!journey.isSingleMode || !leg || !info || leg.travelMode !== "Bus") return null;
+  // One block per bus leg: a multi-leg journey has a separate ticket (and a
+  // separate activation) for each bus. `legOrder` is the leg's own order.
+  function legBlock(journey: BookedJourney, leg: BookedLeg, expired: boolean): HTMLElement | null {
+    const info = leg.legExtraInfo?.contents;
+    if (leg.travelMode !== "Bus" || !info?.routeCode) return null;
     const state = typeof leg.bookingStatus.contents === "string" ? leg.bookingStatus.contents : "";
-    const active = leg.bookingStatus.tag === "FRFSTicket" && state === "ACTIVE" && journey.journeyStatus !== "EXPIRED";
+    const active = leg.bookingStatus.tag === "FRFSTicket" && state === "ACTIVE" && !expired;
 
-    const card = document.createElement("div");
-    card.className = "ticket";
+    const block = document.createElement("div");
+    block.className = "ticket-leg";
     const line = (text: string) => {
       const d = document.createElement("div");
       d.textContent = text; // API strings: textContent only
-      card.appendChild(d);
+      block.appendChild(d);
     };
-    line(`${info.routeName}`);
+    if (!journey.isSingleMode) line(`Leg ${leg.order}`);
+    line(info.routeName);
     line(`${info.originStop.name} → ${info.destinationStop.name}`);
-    line(`${info.ticketNo.join(", ")} — ${active ? "not yet activated" : journey.journeyStatus === "EXPIRED" ? "expired" : state.toLowerCase().replace("_", " ")}`);
+    line(`${info.ticketNo.join(", ")} — ${active ? "not yet activated" : expired ? "expired" : state.toLowerCase().replace("_", " ")}`);
     line(`Valid till ${new Date(leg.validTill).toLocaleString()}`);
+    if (!active) return block;
+
+    const input = document.createElement("input");
+    input.placeholder = "Bus number on board, e.g. J1181";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Activate";
+    const result = document.createElement("div");
+    btn.addEventListener("click", async () => {
+      const vehicleNumber = input.value.trim().toUpperCase();
+      if (!vehicleNumber) {
+        result.textContent = "Enter the bus's number first (shown inside the bus).";
+        return;
+      }
+      if (!confirm(`Activate this ticket on bus ${vehicleNumber}?\n\n${info.routeName}\n\nThis can't be undone — the ticket is tied to that bus.`)) return;
+      btn.disabled = true;
+      try {
+        const res = await client.activateLeg(journey.journeyId, leg.order, vehicleNumber);
+        logBooking("activate", res);
+        await refreshMyTickets();
+      } catch (err) {
+        btn.disabled = false;
+        if (!handleIfAuthError(err)) result.textContent = `Activation failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    });
+
+    const busesBtn = document.createElement("button");
+    busesBtn.type = "button";
+    busesBtn.textContent = "Show buses on this route";
+    const busList = document.createElement("div");
+    const ticketTier = info.selectedServiceTier?.serviceTierType;
+    busesBtn.addEventListener("click", async () => {
+      busesBtn.disabled = true;
+      busList.textContent = "Looking up live buses...";
+      try {
+        // One call per click (no polling) — routeServiceability is rate limited.
+        const res = await client.routeServiceability(info.routeCode);
+        const vehicles = res.legs.flatMap((l) => l.routeWithLiveVehicles).flatMap((r) => r.liveVehicles);
+        if (vehicles.length === 0) {
+          busList.textContent = "No live buses on this route right now.";
+          return;
+        }
+        // Matching tier first. Other tiers are shown, not hidden: the
+        // backend's accepted-tier list can be wider than an exact match
+        // (e.g. an ORDINARY ticket also accepts NON AC).
+        const sorted = [...vehicles].sort(
+          (a, b) => Number(b.serviceTierType === ticketTier) - Number(a.serviceTierType === ticketTier),
+        );
+        busList.replaceChildren(
+          ...sorted.map((v) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "suggestion";
+            const match = ticketTier && v.serviceTierType === ticketTier;
+            b.textContent = `${match ? "✓ " : ""}${v.number} — ${v.serviceTierName ?? v.serviceTierType ?? "unknown tier"}`;
+            b.addEventListener("click", () => (input.value = v.number));
+            return b;
+          }),
+        );
+      } catch (err) {
+        if (!handleIfAuthError(err)) busList.textContent = `Lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        busesBtn.disabled = false;
+      }
+    });
+    block.append(busesBtn, busList, input, btn, result);
+    return block;
+  }
+
+  function ticketCard(journey: BookedJourney): HTMLElement | null {
+    const expired = journey.journeyStatus === "EXPIRED";
+    const blocks = journey.legs.map((l) => legBlock(journey, l, expired)).filter((b): b is HTMLElement => b !== null);
+    if (blocks.length === 0) return null;
+
+    const card = document.createElement("div");
+    card.className = "ticket";
+    card.append(...blocks);
 
     // The app's QR is (most likely) the whole unifiedQR JSON object — see
-    // STACK.md. Drawn to a canvas only; the payload is never shown as text,
-    // logged or stored. Hidden once expired.
-    if (journey.unifiedQR && journey.journeyStatus !== "EXPIRED") {
+    // STACK.md. One per journey (it holds every bus ticket). Drawn to a
+    // canvas only; the payload is never shown as text, logged or stored.
+    // Hidden once expired.
+    if (journey.unifiedQR && !expired) {
       const canvas = document.createElement("canvas");
       canvas.className = "ticket-qr";
       QRCode.toCanvas(canvas, JSON.stringify(journey.unifiedQR), { width: 220, margin: 2 }).catch(() => canvas.remove());
       card.appendChild(canvas);
-    }
-
-    if (active) {
-      const input = document.createElement("input");
-      input.placeholder = "Bus number on board, e.g. J1181";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = "Activate";
-      const result = document.createElement("div");
-      btn.addEventListener("click", async () => {
-        const vehicleNumber = input.value.trim().toUpperCase();
-        if (!vehicleNumber) {
-          result.textContent = "Enter the bus's number first (shown inside the bus).";
-          return;
-        }
-        if (!confirm(`Activate this ticket on bus ${vehicleNumber}?\n\nThis can't be undone — the ticket is tied to that bus.`)) return;
-        btn.disabled = true;
-        try {
-          const res = await client.activateSingleTicket(journey.journeyId, vehicleNumber);
-          logBooking("activate", res);
-          await refreshMyTickets();
-        } catch (err) {
-          btn.disabled = false;
-          if (!handleIfAuthError(err)) result.textContent = `Activation failed: ${err instanceof Error ? err.message : String(err)}`;
-        }
-      });
-      const busesBtn = document.createElement("button");
-      busesBtn.type = "button";
-      busesBtn.textContent = "Show buses on this route";
-      const busList = document.createElement("div");
-      const ticketTier = info.selectedServiceTier?.serviceTierType;
-      busesBtn.addEventListener("click", async () => {
-        busesBtn.disabled = true;
-        busList.textContent = "Looking up live buses...";
-        try {
-          // One call per click (no polling) — routeServiceability is rate limited.
-          const res = await client.routeServiceability(info.routeCode);
-          const vehicles = res.legs.flatMap((l) => l.routeWithLiveVehicles).flatMap((r) => r.liveVehicles);
-          if (vehicles.length === 0) {
-            busList.textContent = "No live buses on this route right now.";
-            return;
-          }
-          // Matching tier first. Other tiers are shown, not hidden: the
-          // backend's accepted-tier list can be wider than an exact match
-          // (e.g. an ORDINARY ticket also accepts NON AC).
-          const sorted = [...vehicles].sort(
-            (a, b) => Number(b.serviceTierType === ticketTier) - Number(a.serviceTierType === ticketTier),
-          );
-          busList.replaceChildren(
-            ...sorted.map((v) => {
-              const b = document.createElement("button");
-              b.type = "button";
-              b.className = "suggestion";
-              const match = ticketTier && v.serviceTierType === ticketTier;
-              b.textContent = `${match ? "✓ " : ""}${v.number} — ${v.serviceTierName ?? v.serviceTierType ?? "unknown tier"}`;
-              b.addEventListener("click", () => (input.value = v.number));
-              return b;
-            }),
-          );
-        } catch (err) {
-          if (!handleIfAuthError(err)) busList.textContent = `Lookup failed: ${err instanceof Error ? err.message : String(err)}`;
-        } finally {
-          busesBtn.disabled = false;
-        }
-      });
-      card.append(busesBtn, busList, input, btn, result);
     }
     return card;
   }

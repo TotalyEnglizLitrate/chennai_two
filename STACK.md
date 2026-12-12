@@ -261,3 +261,48 @@ are unknown (the UI prints whatever the backend returns). Quantity is fixed at
 1 adult. Paid multi-leg journeys are not shown in "My tickets" (that view
 only lists single-mode bus journeys). `skipBooking` is always false; its
 meaning is a guess.
+
+### Multi-leg activation (verified: order = leg order, sub-leg 1)
+
+Captured two-bus booking: legs are `Walk(0) Bus(1) Walk(2) Bus(3) Walk(4)` —
+Walk legs consume leg numbers, each bus leg has its own `FRFSTicket/ACTIVE`
+ticket and booking id, and `confirm` carried a category selection only for
+legs 1 and 3. Each bus is activated separately.
+
+**Verified live:** `POST /multimodal/{journeyId}/order/{legOrder}/subleg/1/setOnboardedVehicleDetails`
+`{vehicleNumber}` activated leg 1 and then leg 3 of that journey (each moved
+`FRFSTicket/ACTIVE` -> `Feedback/FEEDBACK_PENDING`, the other leg unchanged),
+both with sub-leg `1`; the single-bus journey earlier used order 0, sub-leg 1.
+So `order` is the leg's own order and sub-leg was a constant 1 in every case
+seen. The real app sent the same two URLs (`order/1/subleg/1`, then
+`order/3/subleg/1`) when the tickets were activated again by hand, so the form
+is confirmed from the app's own traffic. What a different sub-leg value would
+mean is still unknown. The vehicle was only checked against the leg's
+route/service tier — any live vehicle on that route of a matching tier was
+accepted (no on-board/location check was hit).
+
+**Activation is irreversible.** After it the booking's ticket is
+`ticket.status = USED` (via `GET /frfs/booking/{id}/status`), the leg is
+`Feedback/FEEDBACK_PENDING` (the "waiting for ride feedback" state, not a
+success flag), the vehicle is recorded as the leg's `fleetNo`, and tracking
+turns `Ongoing`. The app repeating the same call afterwards also returned
+`Success`, but that is idempotence, not a way to undo it. Never-activated
+tickets stay `ACTIVE`, then become `EXPIRED`. Caution learned the hard way: a
+`result: "Success"` reply and the leg flipping to FEEDBACK_PENDING were not
+enough to know the app would show the ticket as activated — one API-made
+activation of this kind still showed as unactivated in the app (cause
+unknown: stale app screen or client-side state). Prefer activating in the
+real app, or confirm in it, rather than trusting the API reply alone.
+
+The journey's `unifiedQR` (the ticket QR) changes on activation — always
+render it from a fresh `listJourneys`/`booking/info`, never one captured
+before activation.
+
+SDK `activateLeg(journeyId, legOrder, vehicleNumber, subLegOrder = 1)`; the
+web "My tickets" card shows one block per bus leg (own live-bus lookup,
+vehicle box, Activate).
+
+Also noted: right after paying, `paymentStatus` still returned `PENDING`
+(twice) while `booking/info` already showed the tickets `ACTIVE`, so polling
+only `paymentStatus` may never see it change; the web poller should also
+check `booking/info`.

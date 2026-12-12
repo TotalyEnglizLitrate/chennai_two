@@ -389,17 +389,34 @@ export class ChennaiOneClient {
   }
 
   /**
-   * Activates the ticket of a single-mode (one-bus) journey on the vehicle
-   * you're boarding: leg 0, sub-leg 1. Sub-legs most likely index the
-   * pieces of a journey with transfers between modes, so 1 is just the only
-   * one here; this has only been observed on single-mode journeys, and
-   * multi-leg journeys should go through activateTicket() with the right
-   * (legOrder, subLegOrder) instead. Not reversible: the leg moves to FEEDBACK_PENDING. The backend rejects a
-   * vehicle on the wrong route or service tier (400, e.g.
+   * Activates one bus leg's ticket on the vehicle you're boarding. `legOrder`
+   * is the leg's own `order` in the journey (e.g. 1 and 3 for a
+   * Walk,Bus,Walk,Bus,Walk journey — Walk legs take numbers too); each bus
+   * leg has its own ticket and is activated separately.
+   *
+   * `subLegOrder` defaults to 1. Verified live on both bus legs (orders 1
+   * and 3) of a Walk,Bus,Walk,Bus,Walk journey and on a single-bus journey
+   * (leg 0), so `order/{legOrder}/subleg/1` is the working form; what other
+   * sub-leg values would mean (if anything) is still unknown. IRREVERSIBLE:
+   * the ticket becomes USED, the leg moves to FEEDBACK_PENDING (feedback
+   * wait, not a success flag) and the journey's unifiedQR changes. A
+   * `Success` reply was NOT enough to make the real app show the ticket as
+   * activated once, so don't treat it as proof. The
+   * backend also rejects a vehicle on the wrong route or tier (400, e.g.
    * VEHICLE_SERVICE_TIER_UNSERVICEABLE).
    */
+  activateLeg(
+    journeyId: string,
+    legOrder: number,
+    vehicleNumber: string,
+    subLegOrder = 1,
+  ): Promise<JourneyInfo> {
+    return this.activateTicket(journeyId, legOrder, subLegOrder, { vehicleNumber });
+  }
+
+  /** Single-bus journey shorthand: leg 0, sub-leg 1 (the verified case). */
   activateSingleTicket(journeyId: string, vehicleNumber: string): Promise<JourneyInfo> {
-    return this.activateTicket(journeyId, 0, 1, { vehicleNumber });
+    return this.activateLeg(journeyId, 0, vehicleNumber);
   }
 
   activateTicket(

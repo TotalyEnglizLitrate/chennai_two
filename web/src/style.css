@@ -228,3 +228,9 @@ body {
   padding: 0.1rem 0.5rem;
   font-size: 0.75rem;
 }
+
+.ticket-leg + .ticket-leg {
+  border-top: 1px dashed #aaa;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}

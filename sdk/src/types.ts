@@ -234,7 +234,7 @@ export interface FrfsConfirmQuoteRequest {
 /** Confirmed from a paid booking (CONFIRMED / payment SUCCESS). */
 export interface FrfsTicket {
   ticketNumber: string;
-  /** e.g. "ACTIVE" (only state seen so far). */
+  /** Seen: "ACTIVE" (unused), "USED" (activated/consumed), "EXPIRED". */
   status: string;
   /** Human-readable, e.g. "ROUTE: <n> | FROM: <stop> | TO: <stop>". */
   description: string;
