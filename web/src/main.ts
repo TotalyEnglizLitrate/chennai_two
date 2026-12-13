@@ -1,4 +1,4 @@
-import { ChennaiOneClient, randomUUID, ApiError, BUS_SERVICE_TIERS, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry, type VehicleMode } from "@chennai-one/sdk";
+import { ChennaiOneClient, randomUUID, ApiError, BUS_SERVICE_TIERS, MAX_TICKETS_BY_MODE, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry, type VehicleMode } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -840,6 +840,7 @@ async function startMap() {
 
   const journeyList = document.getElementById("journey-list")!;
   const journeyStatusEl = document.getElementById("journey-status")!;
+  const journeyQty = document.getElementById("journey-qty") as HTMLInputElement;
   let journeyPollHandle: ReturnType<typeof setTimeout> | undefined;
 
   const inr = (m: { amount: number } | null | undefined) => (m ? `₹${m.amount}` : "—");
@@ -887,14 +888,21 @@ async function startMap() {
         return;
       }
       journeyStatusEl.textContent = "";
-      const total = j.estimatedMinFare.amount === j.estimatedMaxFare.amount ? inr(j.estimatedMaxFare) : `${inr(j.estimatedMinFare)}–${j.estimatedMaxFare.amount}`;
-      if (!confirm(`Book this journey (1 adult)?\n\n${j.legs.map(legFareLine).join("\n")}\n\nTotal ${total}\n\nYou'll then be sent to the payment page.`)) return;
+      // Every bookable leg gets the same count, so the tightest cap among them applies (bus 4, metro 5).
+      const cap = Math.min(...bookableLegs.map((l) => MAX_TICKETS_BY_MODE[l.travelMode as keyof typeof MAX_TICKETS_BY_MODE] ?? MAX_TICKETS));
+      const wanted = Math.floor(Number(journeyQty.value) || 1);
+      const quantity = Math.min(cap, Math.max(1, wanted));
+      journeyQty.value = String(quantity);
+      if (wanted > cap) showToast(`You can book at most ${cap} tickets for this journey.`);
+      const perPerson = j.estimatedMinFare.amount === j.estimatedMaxFare.amount ? inr(j.estimatedMaxFare) : `${inr(j.estimatedMinFare)}–${j.estimatedMaxFare.amount}`;
+      const total = quantity === 1 ? perPerson : `${perPerson} per person × ${quantity}`;
+      if (!confirm(`Book this journey (${quantity} adult${quantity === 1 ? "" : "s"})?\n\n${j.legs.map(legFareLine).join("\n")}\n\nTotal ${total}\n\nYou'll then be sent to the payment page.`)) return;
 
       // Open synchronously from the click so popup blockers allow it; a link is the fallback.
       const payTab = window.open("about:blank", "_blank");
       let confirmed;
       try {
-        confirmed = await client.confirmJourney(j);
+        confirmed = await client.confirmJourney(j, undefined, quantity);
       } catch (err) {
         payTab?.close();
         throw err;

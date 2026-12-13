@@ -1,21 +1,42 @@
 # Chennai Two
 
-An unofficial, fast web client for the Chennai One (CUMTA/MTC) bus app, built on
-a reverse-engineered API: live buses, stop-to-stop and pin search, ticket
-buying and activation.
+An unofficial, fast web client for the Chennai One (CUMTA/MTC) transit app, built on
+a reverse-engineered API. The landing page is a map of every bus, metro and train
+stop; logging in unlocks the rest.
+
+- **Live buses**: track a bus number on the map, with a direction/branch picker
+  when one number covers several routes.
+- **Search**: stop-to-stop (with autocomplete over ~8,000 stops) and draggable
+  A/B pins. Every candidate route is overlaid at once, and pin search falls back
+  to journeys with transfers.
+- **Booking**: single bus tickets (Ordinary/Delux/AC, up to 4 per booking) and
+  multi-leg journeys (bus + metro, metro capped at 5 tickets) priced per leg, then paid on the hosted
+  payment page.
+- **My tickets**: active and past tickets, one QR per journey, and per-bus-leg
+  activation.
+- **UI**: Tokyo Night light/dark themes, an optional map theme follow/pin button,
+  and a draggable bottom sheet on phones. The basemap is
+  [OpenFreeMap](https://openfreemap.org/) vector tiles (MapLibre GL inside Leaflet).
+
+**Not supported:** Subway/MRTS train legs. Booking them needs the CRIS UTS SDK
+and passes a "developer settings" check this client can't satisfy, so such legs
+are skipped rather than sent half-formed. See `STACK.md`.
 
 | Path | What |
 | --- | --- |
 | `sdk/` | TypeScript API client |
-| `web/` | The web app (Vite + Leaflet) |
-| `deploy/` | Self-hosting: nginx config |
-| `openapi.json`, `scripts/` | The recovered API spec and the tooling that builds it |
+| `web/` | The web app (Vite + Leaflet + MapLibre) |
+| `deploy/` | Self-hosting: nginx config and notes |
+| `nix/` | NixOS module and package for serving the site behind nginx |
+| `openapi.json`, `scripts/` | The recovered API spec and the tooling that builds it (including `build_stops.py`, which bundles `web/public/stops.json`) |
 | `STACK.md` | Findings about how the backend behaves |
 
     nix develop .#web
     cd sdk && npm install && npm run build && cd ../web && npm install && npm run dev
 
-Booking charges real money to your Chennai One account.
+Booking charges real money to your Chennai One account. A first-visit notice
+explains that the site is a demo instance; everyone's token and OTP pass
+through whichever server hosts it, so see `deploy/README.md` before exposing one.
 
 # API recon: Chennai One (in.mobility.cumta 3.7.2)
 

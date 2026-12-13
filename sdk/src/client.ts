@@ -369,7 +369,8 @@ export class ChennaiOneClient {
   }
 
   /**
-   * Books every bookable leg of an initiated journey (1 adult each) and
+   * Books every bookable leg of an initiated journey (`quantity` adults each, default 1; see
+   * MAX_TICKETS_BY_MODE for the per-mode caps, which the caller must respect) and
    * creates the single payment order. Walk legs get no selection.
    *
    * Subway ("SUBWAY"/MRTS) legs are a special case: the app only books one if it has a
@@ -384,6 +385,7 @@ export class ChennaiOneClient {
   confirmJourney(
     journey: InitiatedJourney,
     subwayResponses?: Record<number, string>,
+    quantity = 1,
   ): Promise<JourneyConfirmResponse> {
     const body: JourneyConfirmRequest = {
       journeyConfirmReqElements: journey.legs.map((leg) => {
@@ -395,7 +397,7 @@ export class ChennaiOneClient {
           skipBooking: unbookableSubway,
           categorySelectionReq:
             leg.bookingAllowed && category && !unbookableSubway
-              ? [{ quoteCategoryId: category.categoryId, quantity: 1 }]
+              ? [{ quoteCategoryId: category.categoryId, quantity }]
               : [],
           ...(crisSdkResponse ? { crisSdkResponse } : {}),
         };

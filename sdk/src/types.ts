@@ -195,6 +195,9 @@ export const BUS_SERVICE_TIERS = [
   { type: "AC", name: "AC" },
 ] as const;
 
+/** Most tickets one booking may hold, by the leg's `travelMode`. */
+export const MAX_TICKETS_BY_MODE = { Bus: 4, Metro: 5 } as const;
+
 export type BusServiceTier = (typeof BUS_SERVICE_TIERS)[number]["type"];
 
 export interface FrfsSearchRequest {
