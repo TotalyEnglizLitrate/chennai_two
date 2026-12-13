@@ -528,24 +528,41 @@ async function startMap() {
         item.append(swatch, label);
 
         // Book: one ticket between the searched stops; only if they're on this route in travel direction.
+        // A route may list the searched stop under another code, so fall back to same name, then nearest within 400 m.
         const pair = pairs?.get(r.code);
-        const seq = (code: string) => r.stops.find((st) => st.code === code)?.sequenceNum;
-        const fromSeq = pair && seq(pair.from);
-        const toSeq = pair && seq(pair.to);
+        const onRoute = (code: string) => {
+          const exact = r.stops.find((st) => st.code === code);
+          if (exact) return exact;
+          const wanted = stopByCode.get(code);
+          if (!wanted) return undefined;
+          const norm = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
+          const sameName = r.stops.find((st) => norm(st.name) === norm(wanted.nm));
+          if (sameName) return sameName;
+          const metres = (st: { lat: number; lon: number }) =>
+            Math.hypot((st.lat - wanted.lt) * 111_000, (st.lon - wanted.ln) * 108_000);
+          const nearest = r.stops.reduce((best, st) => (metres(st) < metres(best) ? st : best));
+          return metres(nearest) <= 400 ? nearest : undefined;
+        };
+        const fromStop = pair && onRoute(pair.from);
+        const toStop = pair && onRoute(pair.to);
+        const resolved = fromStop && toStop ? { from: fromStop.code, to: toStop.code } : undefined;
         const book = document.createElement("button");
         book.type = "button";
         book.className = "book-route";
         book.textContent = "Book";
-        if (pair && fromSeq !== undefined && toSeq !== undefined && fromSeq >= toSeq) {
+        if (fromStop && toStop && fromStop.sequenceNum >= toStop.sequenceNum) {
           book.disabled = true;
           book.title = "This route runs the other way between those stops";
         } else {
           book.addEventListener("click", () => {
-            showTicketSection(r, pair && fromSeq !== undefined && toSeq !== undefined ? pair : undefined);
+            showTicketSection(r, resolved);
             ticketEl.scrollIntoView({ block: "nearest" });
-            ticketStatusEl.textContent = pair
-              ? `Booking ${r.shortName}: check the stops, then press Check fare.`
-              : `Booking ${r.shortName}: choose where you get on and off, then press Check fare.`;
+            if (resolved) {
+              // Stops are known from the search: prefill them and fetch the fare (read-only; paying still needs confirming).
+              document.getElementById("ticket-fare")!.click();
+            } else {
+              ticketStatusEl.textContent = `Booking ${r.shortName}: choose where you get on and off, then press Check fare.`;
+            }
           });
         }
         item.append(book);
@@ -905,13 +922,36 @@ async function startMap() {
   const ticketEl = document.getElementById("ticket-section")!;
   const fromSel = document.getElementById("ticket-from") as HTMLSelectElement;
   const toSel = document.getElementById("ticket-to") as HTMLSelectElement;
+  const MAX_TICKETS = 4; // booking cap per purchase
   const qtyInput = document.getElementById("ticket-qty") as HTMLInputElement;
+  qtyInput.max = String(MAX_TICKETS);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  function showToast(message: string) {
+    let el = document.getElementById("toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "toast";
+      el.setAttribute("role", "status");
+      document.body.append(el);
+    }
+    el.textContent = message;
+    el.classList.add("show");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el!.classList.remove("show"), 3000);
+  }
+  // Clamp as soon as the number is typed or stepped past the cap, and say why.
+  qtyInput.addEventListener("input", () => {
+    if (Number(qtyInput.value) > MAX_TICKETS) {
+      qtyInput.value = String(MAX_TICKETS);
+      showToast(`You can book at most ${MAX_TICKETS} tickets at a time.`);
+    }
+  });
   const quoteEl = document.getElementById("ticket-quote")!;
   const priceEl = document.getElementById("ticket-price")!;
   const ticketStatusEl = document.getElementById("ticket-status")!;
   const buyBtn = document.getElementById("ticket-buy") as HTMLButtonElement;
   let ticketRoute: RouteDetails | undefined;
-  let currentQuote: FrfsQuote | undefined;
+  let currentQuote: (FrfsQuote & { total: number; wanted: number }) | undefined;
   let bookingPollHandle: ReturnType<typeof setTimeout> | undefined;
 
   function resetQuote() {
@@ -972,7 +1012,7 @@ async function startMap() {
       ticketStatusEl.textContent = "Pick different boarding and destination stops.";
       return;
     }
-    const quantity = Math.min(6, Math.max(1, Math.floor(Number(qtyInput.value) || 1)));
+    const quantity = Math.min(MAX_TICKETS, Math.max(1, Math.floor(Number(qtyInput.value) || 1)));
     ticketStatusEl.textContent = "Getting fare...";
     try {
       const res = await client.frfsSearch({
@@ -993,9 +1033,11 @@ async function startMap() {
           : `No ${tierName} fare for that stop pair on this route.`;
         return;
       }
-      currentQuote = quote;
-      priceEl.textContent = `${quote.serviceTierName}: ${quote.quantity} × ${quote.categories[0]?.categoryName ?? "ticket"} = ₹${quote.price}`;
-      buyBtn.textContent = `Pay ₹${quote.price} and book`;
+      // The search returns the fare per person whatever quantity was asked; multiply it ourselves.
+      const total = Math.round(quote.price * quantity * 100) / 100;
+      currentQuote = { ...quote, total, wanted: quantity };
+      priceEl.textContent = `${quote.serviceTierName}: ${quantity} × ${quote.categories[0]?.categoryName ?? "ticket"} = ₹${total}`;
+      buyBtn.textContent = `Pay ₹${total} and book`;
       quoteEl.hidden = false;
       ticketStatusEl.textContent = "";
     } catch (err) {
@@ -1008,12 +1050,12 @@ async function startMap() {
     if (!quote || !ticketRoute) return;
     const from = fromSel.selectedOptions[0]?.textContent;
     const to = toSel.selectedOptions[0]?.textContent;
-    if (!confirm(`Buy ${quote.quantity} ticket(s) on ${ticketRoute.shortName}\n${from} → ${to}\nTotal ₹${quote.price}?\n\nYou'll then be sent to the payment page.`)) return;
+    if (!confirm(`Buy ${quote.wanted} ticket(s) on ${ticketRoute.shortName}\n${from} → ${to}\nTotal ₹${quote.total}?\n\nYou'll then be sent to the payment page.`)) return;
     buyBtn.disabled = true;
     // Open synchronously from the click (popup blockers).
     const payTab = window.open("about:blank", "_blank");
     try {
-      const booking = await client.confirmQuote(quote);
+      const booking = await client.confirmQuote(quote, quote.wanted);
       logBooking("confirm", booking);
       const payUrl = booking.payment?.paymentOrder.payment_links.web;
       if (!payUrl) {

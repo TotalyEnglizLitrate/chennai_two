@@ -947,3 +947,24 @@ label:has(> .suggestions) {
   align-items: center;
   gap: 0.6rem;
 }
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 16px);
+  max-width: min(90vw, 360px);
+  padding: 10px 14px;
+  border: 1px solid var(--b03);
+  border-radius: 8px;
+  background: var(--b02);
+  color: var(--b06);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+  z-index: 10000;
+}
+#toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
