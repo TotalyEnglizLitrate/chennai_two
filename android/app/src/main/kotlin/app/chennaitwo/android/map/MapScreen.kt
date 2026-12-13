@@ -187,7 +187,7 @@ fun MapScreen(
     var located by remember { mutableStateOf(false) } // a first fix has been shown (and the camera moved to it)
     val toast = { msg: String -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
     val startLocating = {
-        if (UserLocation.gpsEnabled(context)) { located = false; locating = true }
+        if (UserLocation.enabled(context)) { located = false; locating = true; toast("Finding your location…") }
         else toast("Turn on location in your device settings to find where you are.")
     }
     val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -339,7 +339,7 @@ fun MapScreen(
                     ModeToggle(label, m in modes) { vm.toggleMode(m) }
                 }
             }
-            LocateButton(locating, located, Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+            LocateButton(locating, located, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 64.dp)) { // below the map's compass (re-orient) button
                 when {
                     locating -> locating = false
                     UserLocation.hasPrecise(context) -> startLocating()

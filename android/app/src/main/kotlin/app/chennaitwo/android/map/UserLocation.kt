@@ -21,27 +21,43 @@ object UserLocation {
     fun hasPrecise(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    fun gpsEnabled(context: Context) =
-        context.getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+    private val PROVIDERS = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+
+    /** True when the device's location switch is on (GPS or network positioning). */
+    fun enabled(context: Context) =
+        context.getSystemService(LocationManager::class.java)?.let { lm -> PROVIDERS.any { lm.isProviderEnabled(it) } } == true
 
     /**
-     * GPS fixes while collected, nothing otherwise: the receiver is registered on collect and removed on cancel,
+     * Fixes while collected, nothing otherwise: listeners are registered on collect and removed on cancel,
      * so location is only used while the Locate button is on and the screen is visible.
+     * GPS gives the precise fix but can take a minute (or never arrive indoors), so network positioning gives a
+     * first rough fix meanwhile; once GPS has reported, network fixes are ignored for a while.
      */
     @SuppressLint("MissingPermission") // callers check hasPrecise first
     fun fixes(context: Context): Flow<UserFix> = callbackFlow {
         val lm = context.getSystemService(LocationManager::class.java)
         if (lm == null || !hasPrecise(context)) { close(); return@callbackFlow }
-        val listener = object : LocationListener {
-            override fun onLocationChanged(l: Location) { trySend(l.toFix()) }
+        var lastGps = 0L
+        fun listener(provider: String) = object : LocationListener {
+            override fun onLocationChanged(l: Location) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (provider == LocationManager.GPS_PROVIDER) lastGps = now
+                else if (now - lastGps < GPS_PREFERRED_MS) return
+                trySend(l.toFix())
+            }
             @Deprecated("Needed below API 29") override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
         }
-        runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()?.let { trySend(it.toFix()) }
-        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 3f, listener, Looper.getMainLooper())
-        awaitClose { lm.removeUpdates(listener) }
+        val active = PROVIDERS.filter { p -> runCatching { lm.isProviderEnabled(p) }.getOrDefault(false) }.map { it to listener(it) }
+        for ((p, l) in active) {
+            runCatching { lm.getLastKnownLocation(p) }.getOrNull()?.let { trySend(it.toFix()) }
+            lm.requestLocationUpdates(p, 2000L, 3f, l, Looper.getMainLooper())
+        }
+        awaitClose { active.forEach { (_, l) -> lm.removeUpdates(l) } }
     }
+
+    private const val GPS_PREFERRED_MS = 15_000L
 
     private fun Location.toFix() = UserFix(latitude, longitude, if (hasAccuracy()) accuracy else null)
 }
