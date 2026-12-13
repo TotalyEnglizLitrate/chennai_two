@@ -605,6 +605,37 @@ details.past summary {
 
 /* ---- map markers ------------------------------------------------------- */
 
+.locate-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  background: var(--b00);
+  color: var(--b04);
+  font-size: 20px;
+  line-height: 30px;
+  cursor: pointer;
+}
+
+.locate-btn.on {
+  background: var(--blue);
+  color: white;
+}
+
+.locate-dot {
+  fill: #1a73e8;
+  fill-opacity: 1;
+  stroke: white;
+  stroke-width: 3;
+}
+
+.locate-ring {
+  fill: #1a73e8;
+  fill-opacity: 0.15;
+  stroke: #1a73e8;
+  stroke-width: 1;
+}
+
 .stop-marker {
   width: 10px;
   height: 10px;

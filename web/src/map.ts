@@ -218,6 +218,79 @@ export function createMap(
   return map;
 }
 
+/**
+ * "Locate me" button (top-right, under the zoom buttons). Location is off until it is pressed: the first press makes
+ * the browser ask for permission, then a precise (GPS) watch moves a dot and an accuracy circle, and the first fix
+ * centres the map. Pressing again stops the watch and removes the dot.
+ */
+export function addLocateControl(map: L.Map, say: (message: string) => void) {
+  const Locate = L.Control.extend({
+    onAdd() {
+      const box = L.DomUtil.create("div", "leaflet-bar leaflet-control locate-control");
+      const btn = L.DomUtil.create("button", "locate-btn", box) as HTMLButtonElement;
+      btn.type = "button";
+      L.DomEvent.disableClickPropagation(box);
+
+      let watchId: number | undefined;
+      let dot: L.CircleMarker | undefined;
+      let ring: L.Circle | undefined;
+      let centred = false;
+
+      const paint = () => {
+        const on = watchId !== undefined;
+        btn.textContent = "\u25CE"; // ◎
+        btn.classList.toggle("on", on);
+        btn.setAttribute("aria-pressed", String(on));
+        const label = on ? "Stop showing my location" : "Show my location";
+        btn.title = label;
+        btn.setAttribute("aria-label", label);
+      };
+      const stop = () => {
+        if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
+        watchId = undefined;
+        dot?.remove();
+        ring?.remove();
+        dot = ring = undefined;
+        paint();
+      };
+      const onFix = (pos: GeolocationPosition) => {
+        const at = L.latLng(pos.coords.latitude, pos.coords.longitude);
+        if (!dot) {
+          ring = L.circle(at, { radius: pos.coords.accuracy, interactive: false, className: "locate-ring" }).addTo(map);
+          dot = L.circleMarker(at, { radius: 8, interactive: false, className: "locate-dot" }).addTo(map);
+        } else {
+          dot.setLatLng(at);
+          ring!.setLatLng(at).setRadius(pos.coords.accuracy);
+        }
+        if (!centred) {
+          centred = true;
+          map.setView(at, Math.max(map.getZoom(), 16));
+        }
+      };
+      const onError = (err: GeolocationPositionError) => {
+        if (err.code === err.TIMEOUT) return; // keep waiting for a fix
+        stop();
+        say(
+          err.code === err.PERMISSION_DENIED
+            ? "Location is blocked for this site. Allow it in your browser's site settings to use Locate."
+            : "Couldn't work out where you are. Check that location is turned on for your device.",
+        );
+      };
+
+      btn.addEventListener("click", () => {
+        if (watchId !== undefined) return stop();
+        if (!("geolocation" in navigator)) return say("This browser can't share your location.");
+        centred = false;
+        watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+        paint();
+      });
+      paint();
+      return box;
+    },
+  });
+  new Locate({ position: "topright" }).addTo(map);
+}
+
 const stopIcon = L.divIcon({
   className: "stop-marker",
   iconSize: [10, 10],

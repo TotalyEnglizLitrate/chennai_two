@@ -1,6 +1,7 @@
 import { ChennaiOneClient, randomUUID, ApiError, BUS_SERVICE_TIERS, MAX_TICKETS_BY_MODE, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry, type VehicleMode } from "@chennai-one/sdk";
 import {
   createMap,
+  addLocateControl,
   LiveBusLayer,
   StopLayer,
   RouteOverlayLayer,
@@ -428,6 +429,7 @@ let pollHandle: ReturnType<typeof setTimeout> | undefined;
 async function startMap() {
   const center = { lat: 13.0827, lon: 80.2707 }; // Chennai; replace with real geolocation
   const map = createMap("map", center, document.getElementById("map-theme-toggle") as HTMLButtonElement);
+  addLocateControl(map, (m) => (statusEl.textContent = m));
   const liveBuses = new LiveBusLayer(map);
   const stops = new StopLayer(map);
   const routeOverlay = new RouteOverlayLayer(map);
