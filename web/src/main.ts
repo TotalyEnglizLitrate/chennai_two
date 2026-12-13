@@ -193,17 +193,35 @@ function openLogin() {
 }
 
 // --- /auth rate limit: escalating waits. Never auto-retry, ignore double-clicks, persist the cooldown across reloads.
-const AUTH_COOLDOWN_KEY = "chennai-one-web-auth-cooldown-until";
+// The cooldown belongs to the phone number that was limited, so other numbers in this browser can still ask for a code.
+const AUTH_COOLDOWN_KEY = "chennai-one-web-auth-cooldowns"; // JSON: { "<10 digits>": <until, ms since epoch> }
+localStorage.removeItem("chennai-one-web-auth-cooldown-until"); // the old, number-less cooldown
 let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
 let sendingCode = false;
 
-function authCooldownSeconds(): number {
-  const until = Number(localStorage.getItem(AUTH_COOLDOWN_KEY) ?? 0);
-  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+/** Accepts "98765 43210", "+91 98765 43210" etc.; the backend wants 10 digits. Null until the box holds a full number. */
+function phoneDigits(): string | null {
+  const digits = phoneInput.value.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
+  return digits.length === 10 ? digits : null;
 }
 
-function startAuthCooldown(seconds: number) {
-  localStorage.setItem(AUTH_COOLDOWN_KEY, String(Date.now() + seconds * 1000));
+function readCooldowns(): Record<string, number> {
+  try {
+    const all = JSON.parse(localStorage.getItem(AUTH_COOLDOWN_KEY) ?? "{}") as Record<string, number>;
+    return Object.fromEntries(Object.entries(all).filter(([, until]) => until > Date.now()));
+  } catch {
+    return {};
+  }
+}
+
+/** Seconds left before [digits] may ask for another code (0 when the box doesn't hold a full number yet). */
+function authCooldownSeconds(digits = phoneDigits()): number {
+  if (!digits) return 0;
+  return Math.max(0, Math.ceil(((readCooldowns()[digits] ?? 0) - Date.now()) / 1000));
+}
+
+function startAuthCooldown(digits: string, seconds: number) {
+  localStorage.setItem(AUTH_COOLDOWN_KEY, JSON.stringify({ ...readCooldowns(), [digits]: Date.now() + seconds * 1000 }));
   renderPhoneButton();
 }
 
@@ -223,7 +241,7 @@ function renderPhoneButton() {
   } else if (left > 0) {
     phoneSubmit.disabled = true;
     phoneSubmit.textContent = `Try again in ${formatWait(left)}`;
-    setLoginMessage("Too many code requests. Please wait before asking for another code.", "info");
+    setLoginMessage("Too many code requests for this number. Please wait before asking for another code.", "info");
     cooldownTimer = setTimeout(renderPhoneButton, 1000);
   } else {
     phoneSubmit.disabled = false;
@@ -259,6 +277,9 @@ function handleIfAuthError(err: unknown): boolean {
 loginOpenBtn.addEventListener("click", openLogin);
 document.getElementById("login-note-btn")!.addEventListener("click", openLogin);
 
+// Editing the number switches to that number's own cooldown (or none).
+phoneInput.addEventListener("input", renderPhoneButton);
+
 document.getElementById("login-close")!.addEventListener("click", () => loginDialog.close());
 document.getElementById("otp-back")!.addEventListener("click", () => {
   setLoginMessage("");
@@ -271,9 +292,8 @@ phoneForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (sendingCode || authCooldownSeconds() > 0) return;
   setLoginMessage("");
-  // Accept "98765 43210", "+91 98765 43210" etc.; the backend wants 10 digits.
-  const digits = phoneInput.value.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
-  if (digits.length !== 10) {
+  const digits = phoneDigits();
+  if (!digits) {
     setLoginMessage("Enter your 10-digit mobile number.");
     return;
   }
@@ -291,7 +311,7 @@ phoneForm.addEventListener("submit", async (e) => {
   } catch (err) {
     const wait = err instanceof Error ? parseRetryAfterSeconds(err.message) : null;
     if (wait || (err instanceof ApiError && err.status === 429)) {
-      startAuthCooldown(wait ?? 600);
+      startAuthCooldown(digits, wait ?? 600);
     } else {
       showLoginError(err);
     }
