@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,14 +33,14 @@ fun LoginScreen(vm: LoginViewModel) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg)) {
         Row(
-            Modifier.fillMaxWidth().background(t.brand).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             BrandMark()
             Text("Chennai Two", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
         }
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp), Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), Alignment.TopCenter) {
             Section(null, Modifier.widthIn(max = 420.dp).padding(top = 24.dp)) {
                 Text("Log in", style = MaterialTheme.typography.titleLarge)
                 Hint("Use the mobile number of your Chennai One account. We'll text you a one-time code.")
