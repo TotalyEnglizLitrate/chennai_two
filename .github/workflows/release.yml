@@ -1,9 +1,11 @@
 name: Release
 
 # A tag like v1.2.3 pushed from master builds the signed per-architecture APKs and publishes a GitHub release.
+# Run it by hand (Actions > Release > Run workflow) to test the build without publishing anything.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,7 +18,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Tag must be on master
+      - name: Commit must be on master
         run: |
           git fetch origin master
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
@@ -24,9 +26,19 @@ jobs:
             exit 1
           fi
 
-      - uses: cachix/install-nix-action@v31
+      - uses: actions/setup-java@v4
         with:
-          extra_nix_config: experimental-features = nix-command flakes
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;35.0.0"
+
+      # The repo has no Gradle wrapper; this puts the same Gradle the dev shell uses on PATH (and caches it).
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.8"
 
       - name: Restore the release key
         env:
@@ -37,7 +49,7 @@ jobs:
 
       - name: Test
         working-directory: android
-        run: nix develop ..#android -c gradle :api:test :data:test --no-daemon
+        run: gradle :api:test :data:test --no-daemon
 
       - name: Build signed APKs
         working-directory: android
@@ -48,11 +60,12 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           # v1.2.3 -> versionName 1.2.3; versionCode = the run number, which only ever grows.
-          export VERSION_NAME="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then export VERSION_NAME="${GITHUB_REF_NAME#v}"; else export VERSION_NAME="0.0.0-manual"; fi
           export VERSION_CODE="$GITHUB_RUN_NUMBER"
-          nix develop ..#android -c gradle :app:assembleRelease --no-daemon
+          gradle :app:assembleRelease --no-daemon
 
       - name: Publish the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -61,3 +74,10 @@ jobs:
           ls -la
           gh release create "$GITHUB_REF_NAME" chennai-two-*.apk \
             --repo "$GITHUB_REPOSITORY" --title "Chennai Two $GITHUB_REF_NAME" --generate-notes
+
+      - name: Keep the APKs from a manual run
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: android/app/build/outputs/apk/release/*.apk
