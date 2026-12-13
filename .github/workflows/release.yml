@@ -14,7 +14,11 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # checkout runs `git init`, which prints a hint about the default branch name unless one is configured.
+      - name: Set the default branch name
+        run: git config --global init.defaultBranch master
+
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -26,17 +30,18 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: "platforms;android-36 build-tools;35.0.0"
 
       # The repo has no Gradle wrapper; this puts the same Gradle the dev shell uses on PATH (and caches it).
-      - uses: gradle/actions/setup-gradle@v4
+      # v5, not v6: v6 bundles a proprietary caching component under separate terms of use.
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.14.8"
 
@@ -49,7 +54,7 @@ jobs:
 
       - name: Test
         working-directory: android
-        run: gradle :api:test :data:test --no-daemon
+        run: gradle :api:test :data:test --no-daemon --warning-mode all
 
       - name: Build signed APKs
         working-directory: android
@@ -62,7 +67,7 @@ jobs:
           # v1.2.3 -> versionName 1.2.3; versionCode = the run number, which only ever grows.
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then export VERSION_NAME="${GITHUB_REF_NAME#v}"; else export VERSION_NAME="0.0.0-manual"; fi
           export VERSION_CODE="$GITHUB_RUN_NUMBER"
-          gradle :app:assembleRelease --no-daemon
+          gradle :app:assembleRelease --no-daemon --warning-mode all
 
       - name: Publish the release
         if: github.ref_type == 'tag'
@@ -77,7 +82,7 @@ jobs:
 
       - name: Keep the APKs from a manual run
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: apks
           path: android/app/build/outputs/apk/release/*.apk
