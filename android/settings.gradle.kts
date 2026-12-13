@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "chennai-two-android"
 include(":api")
+include(":data")
