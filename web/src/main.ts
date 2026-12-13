@@ -439,6 +439,8 @@ async function startMap() {
 
   // Bumped on every new action; async steps bail if superseded so stale responses can't overwrite newer state.
   let currentGeneration = 0;
+  // Single-bus tracking: centre the map once, when the tracked bus first appears.
+  let trackedFocused = false;
 
   async function withGeneration(fn: (myGeneration: number) => Promise<void>) {
     const myGeneration = ++currentGeneration;
@@ -1229,6 +1231,33 @@ async function startMap() {
     line(`${info.originStop.name} → ${info.destinationStop.name}`);
     line(`${info.ticketNo.join(", ")} — ${stateLabel}`);
     line(`${legExpired ? "Expired" : "Valid till"} ${new Date(leg.validTill).toLocaleString()}`);
+    // An activated ticket knows its bus: offer to follow just that one on the map.
+    const fleet = info.fleetNo;
+    if (leg.bookingStatus.tag === "Feedback" && fleet && !legExpired) {
+      const label = document.createElement("label");
+      label.className = "check track-bus";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = liveBuses.trackedOnly === fleet;
+      label.append(box, document.createTextNode(`Track bus ${fleet} on the map`));
+      box.addEventListener("change", () => {
+        if (!box.checked) {
+          liveBuses.setOnly(null);
+          return;
+        }
+        trackedFocused = false;
+        liveBuses.setOnly(fleet);
+        void withGeneration((gen) => loadRoute(info.routeCode, gen));
+        setSheet("peek"); // get out of the way so the bus is visible
+      });
+      // Keep every tracking checkbox in step with the popup's button.
+      const sync = liveBuses.onOnlyChange;
+      liveBuses.onOnlyChange = (o) => {
+        sync(o);
+        if (label.isConnected) box.checked = o === fleet;
+      };
+      block.appendChild(label);
+    }
     if (!active) return block;
 
     const input = document.createElement("input");
@@ -1465,9 +1494,22 @@ async function startMap() {
             position: v.position,
             bearing: v.bearing,
             label: route.shortName,
-            tier: v.serviceTierName,
+            tier: v.serviceTierName ?? v.serviceTierType,
+            availableSeats: v.availableSeats,
+            occupiedSeats: v.occupiedSeats,
+            startsLater: v.isUpcomingTrip,
+            updatedAt: v.locationUTCTimestamp,
+            next: [...(v.eta ?? [])]
+              .sort((a, b) => a.eta_seconds - b.eta_seconds)
+              .slice(0, 3)
+              .map((e) => ({ name: e.stop_name || e.stop_id, minutes: Math.round(e.eta_seconds / 60) })),
           }));
+        const firstFix = liveBuses.trackedOnly !== null && !trackedFocused && vehicles.some((v) => v.vehicleNumber === liveBuses.trackedOnly);
         liveBuses.update(vehicles);
+        if (firstFix) {
+          trackedFocused = true;
+          liveBuses.focus(liveBuses.trackedOnly!);
+        }
         statusEl.textContent = `${route.shortName}: ${vehicles.length} live bus(es) on this route.`;
       } catch (err) {
         if (myGeneration !== currentGeneration) return;

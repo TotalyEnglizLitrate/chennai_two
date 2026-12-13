@@ -1025,3 +1025,44 @@ label:has(> .suggestions) {
   border-color: var(--mode-fill);
   box-shadow: 0 0 0 1px var(--mode-outline);
 }
+
+/* ---- bus info (hover tooltip + click popup) ---------------------------- */
+.bus-info {
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.bus-info-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.bus-info-dim {
+  color: var(--muted);
+}
+.bus-info button {
+  margin-top: 0.4rem;
+  min-height: 2rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+}
+label.track-bus {
+  margin: 0.5rem 0 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+label.track-bus input {
+  width: auto;
+  margin: 0;
+}
+.leaflet-tooltip,
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.leaflet-tooltip-top::before {
+  border-top-color: var(--line);
+}

@@ -18,6 +18,46 @@ export interface DisplayVehicle {
   label: string;
   /** e.g. "Ordinary" / "Executive" — shown in the tooltip. */
   tier?: string | null;
+  availableSeats?: number | null;
+  occupiedSeats?: number | null;
+  /** True for a bus that hasn't started its trip yet. */
+  startsLater?: boolean;
+  /** ISO time of the last position fix. */
+  updatedAt?: string | null;
+  /** Its next stops, soonest first. */
+  next?: { name: string; minutes: number }[];
+}
+
+/** The info shown for a bus, on hover and in its click popup. API strings go in as text, never HTML. */
+function busInfo(v: DisplayVehicle, only: boolean, onToggle?: () => void): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "bus-info";
+  const line = (text: string, cls = "") => {
+    const d = document.createElement("div");
+    if (cls) d.className = cls;
+    d.textContent = text;
+    box.appendChild(d);
+  };
+  line(`${v.label} (${v.vehicleNumber})`, "bus-info-title");
+  line([v.tier ?? "Unknown type", v.startsLater ? "starts later" : ""].filter(Boolean).join(" · "));
+  const seats = [
+    v.availableSeats != null ? `${v.availableSeats} seats free` : "",
+    v.occupiedSeats != null ? `${v.occupiedSeats} occupied` : "",
+  ].filter(Boolean);
+  if (seats.length) line(seats.join(" · "));
+  if (v.updatedAt) {
+    const age = Math.max(0, Math.round((Date.now() - new Date(v.updatedAt).getTime()) / 1000));
+    if (Number.isFinite(age)) line(`Position ${age < 60 ? `${age} s` : `${Math.round(age / 60)} min`} ago`, "bus-info-dim");
+  }
+  for (const n of v.next ?? []) line(`Next: ${n.name} · ${n.minutes} min`, "bus-info-dim");
+  if (onToggle) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = only ? "Show all buses" : "Track only this bus";
+    b.addEventListener("click", onToggle);
+    box.appendChild(b);
+  }
+  return box;
 }
 
 // Dark basemap = the light "positron" style (same fonts, label sizes, which places/roads show) with only the
@@ -197,23 +237,44 @@ function busIcon(label: string, bearing: number) {
 /** One marker per vehicle, moved in place instead of recreated on every poll. */
 export class LiveBusLayer {
   private markers = new Map<string, L.Marker>();
+  private last: DisplayVehicle[] = [];
+  /** When set, only this bus is drawn (a ticketed bus tracked on its own). Survives route changes. */
+  private only: string | null = null;
+  /** Called when the popup's button flips the single-bus mode, so the UI can mirror it. */
+  onOnlyChange: (only: string | null) => void = () => {};
 
   constructor(private map: L.Map) {}
 
+  get trackedOnly() {
+    return this.only;
+  }
+
+  setOnly(number: string | null) {
+    this.only = number;
+    this.update(this.last);
+    this.onOnlyChange(number);
+  }
+
   update(vehicles: DisplayVehicle[]) {
+    this.last = vehicles;
     const seen = new Set<string>();
     for (const v of vehicles) {
+      if (this.only && v.vehicleNumber !== this.only) continue;
       seen.add(v.vehicleNumber);
       const pos: L.LatLngTuple = [v.position.lat, v.position.lon];
+      const toggle = () => this.setOnly(this.only === v.vehicleNumber ? null : v.vehicleNumber);
+      const isOnly = this.only === v.vehicleNumber;
       let marker = this.markers.get(v.vehicleNumber);
       if (!marker) {
         marker = L.marker(pos, { icon: busIcon(v.label, v.bearing) })
-          .bindTooltip(`${v.label} (${v.vehicleNumber})${v.tier ? ` — ${v.tier}` : ""}`)
+          .bindTooltip(busInfo(v, isOnly), { direction: "top", offset: [0, -8] })
+          .bindPopup(busInfo(v, isOnly, toggle))
           .addTo(this.map);
         this.markers.set(v.vehicleNumber, marker);
       } else {
         marker.setLatLng(pos); // move, don't recreate
-        marker.setTooltipContent(`${v.label} (${v.vehicleNumber})${v.tier ? ` — ${v.tier}` : ""}`);
+        marker.setTooltipContent(busInfo(v, isOnly));
+        marker.setPopupContent(busInfo(v, isOnly, toggle));
         // Rotate in place; setIcon would rebuild the marker's DOM node.
         const arrow = marker.getElement()?.querySelector<HTMLElement>(".bus-arrow");
         if (arrow) arrow.style.transform = `rotate(${v.bearing}deg)`;
@@ -227,9 +288,17 @@ export class LiveBusLayer {
     }
   }
 
+  /** The route changed or was cleared: drop the markers (single-bus mode is kept; use setOnly(null) to end it). */
   clear() {
     for (const marker of this.markers.values()) marker.remove();
     this.markers.clear();
+    this.last = [];
+  }
+
+  /** Centre the map on [number] if it's currently drawn. */
+  focus(number: string) {
+    const m = this.markers.get(number);
+    if (m) this.map.setView(m.getLatLng(), Math.max(this.map.getZoom(), 15));
   }
 }
 
