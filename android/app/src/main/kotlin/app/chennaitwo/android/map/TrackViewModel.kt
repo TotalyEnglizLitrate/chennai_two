@@ -32,7 +32,14 @@ data class TrackUi(
     val vehicles: List<LiveRouteVehicle> = emptyList(),
     val status: String? = null,
     val masterReady: Boolean = false,
-)
+    /** The bus whose info card is open. */
+    val selectedBus: String? = null,
+    /** When set, only this bus is drawn (tracking one ticketed bus on its own). */
+    val only: String? = null,
+) {
+    val shownVehicles: List<LiveRouteVehicle> get() = if (only == null) vehicles else vehicles.filter { it.number == only }
+    val selectedVehicle: LiveRouteVehicle? get() = selectedBus?.let { n -> vehicles.firstOrNull { it.number == n } }
+}
 
 /** Bus-number lookup, route loading and live tracking of one route at a time. */
 class TrackViewModel(
@@ -78,7 +85,7 @@ class TrackViewModel(
             return
         }
         _ui.update {
-            it.copy(query = number.trim(), suggestions = emptyList(), busNumber = number.trim(), variants = variants,
+            it.copy(query = number.trim(), suggestions = emptyList(), busNumber = number.trim(), variants = variants, only = null, selectedBus = null,
                 status = if (variants.size > 1) "\"${number.trim()}\" has ${variants.size} directions/branches. Pick one below." else null)
         }
         selectVariant(variants.first().code)
@@ -107,10 +114,24 @@ class TrackViewModel(
         _ui.update { TrackUi(masterReady = it.masterReady) }
     }
 
-    fun onVehicleTapped(number: String) {
-        val v = _ui.value.vehicles.firstOrNull { it.number == number } ?: return
-        val seats = v.availableSeats?.let { " · $it seats free" }.orEmpty()
-        _ui.update { it.copy(status = "$number — ${v.serviceTierName ?: v.serviceTierType ?: "unknown tier"}$seats") }
+    /** Tapping a bus opens its info card; tapping it again closes it. */
+    fun onVehicleTapped(number: String) = _ui.update { it.copy(selectedBus = if (it.selectedBus == number) null else number) }
+
+    fun closeBus() = _ui.update { it.copy(selectedBus = null) }
+
+    /** Show just [number] on [routeCode] (a ticketed bus); [clear] or a new search goes back to everything. */
+    fun trackBus(routeCode: String, number: String) {
+        _ui.update { it.copy(only = number, selectedBus = number, variants = emptyList()) }
+        selectVariant(routeCode)
+    }
+
+    /** Switch between one bus and every bus on the route. */
+    fun setOnly(number: String?) = _ui.update { it.copy(only = number) }
+
+    /** Picking a direction by hand goes back to showing every bus. */
+    fun chooseVariant(code: String) {
+        _ui.update { it.copy(only = null, selectedBus = null) }
+        selectVariant(code)
     }
 
     /** Collect only while the screen is visible. */
@@ -120,7 +141,7 @@ class TrackViewModel(
         when (update) {
             is LiveUpdate.Vehicles -> _ui.update {
                 val name = it.route?.shortName ?: it.busNumber.orEmpty()
-                it.copy(vehicles = update.vehicles, status = "$name: ${update.vehicles.size} live bus(es) on this route.")
+                it.copy(vehicles = update.vehicles, status = if (it.only != null) "${it.only}: " + (if (update.vehicles.any { v -> v.number == it.only }) "live on $name." else "not reporting a position right now.") else "$name: ${update.vehicles.size} live bus(es) on this route.")
             }
             is LiveUpdate.Problem -> _ui.update { it.copy(status = "${update.message}. Retrying in ${update.retryInMs / 1000}s.") }
             LiveUpdate.AuthExpired -> viewModelScope.launch { onAuthExpired() }

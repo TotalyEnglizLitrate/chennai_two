@@ -221,6 +221,10 @@ class StopsMapController(
         glide?.cancel()
     }
 
+    fun flyTo(lat: Double, lon: Double, zoom: Double = 15.0) {
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).build()), 600)
+    }
+
     fun flyTo(stop: StopMasterEntry, zoom: Double = 16.0) {
         map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(stop.lt, stop.ln)).zoom(zoom).build()), 600)
     }

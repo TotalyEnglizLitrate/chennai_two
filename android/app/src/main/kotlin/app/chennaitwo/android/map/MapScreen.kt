@@ -253,13 +253,17 @@ fun MapScreen(
         }
         controller?.showRoutes(routes)
     }
-    LaunchedEffect(controller, focus, tui.vehicles) { controller?.showVehicles(if (focus == Focus.BUS) tui.vehicles else emptyList()) }
+    LaunchedEffect(controller, focus, tui.vehicles, tui.only) { controller?.showVehicles(if (focus == Focus.BUS) tui.shownVehicles else emptyList()) }
     LaunchedEffect(controller, focus, tripUi.pinA, tripUi.pinB) {
         val onTrip = focus == Focus.TRIP
         controller?.setPins(
             tripUi.pinA?.takeIf { onTrip }?.let { LatLng(it.lat, it.lon) },
             tripUi.pinB?.takeIf { onTrip }?.let { LatLng(it.lat, it.lon) },
         )
+    }
+    LaunchedEffect(controller, tui.only, tui.shownVehicles.firstOrNull()?.position != null) {
+        val p = tui.only?.let { tui.shownVehicles.firstOrNull()?.position } ?: return@LaunchedEffect
+        controller?.flyTo(p.lat, p.lon)
     }
     LaunchedEffect(tui.selectedCode, focus == Focus.BUS) {
         val code = tui.selectedCode?.takeIf { focus == Focus.BUS } ?: return@LaunchedEffect
@@ -275,6 +279,10 @@ fun MapScreen(
         TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+            if (focus == Focus.BUS) tui.selectedVehicle?.let { v ->
+                BusInfoCard(v, tui.only == v.number, index, onOnly = { track.setOnly(if (tui.only == v.number) null else v.number) }, onClose = track::closeBus,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp))
+            }
 
             val target = when (sheet) { Sheet.PEEK -> 56.dp; Sheet.HALF -> maxHeight * 0.46f; Sheet.FULL -> maxHeight - 8.dp }
             val height by animateDpAsState(target, label = "sheet")
@@ -331,7 +339,9 @@ fun MapScreen(
                             }
                             ResultsCard(tripUi, index, booking)
                         } else {
-                            TicketsPanel(tickets)
+                            TicketsPanel(tickets, trackedBus = tui.only) { routeCode, number, on ->
+                                if (on) { track.trackBus(routeCode, number); sheet = Sheet.PEEK } else track.clear()
+                            }
                         }
                     }
                     // The website's sticky status bar: payment and booking progress.
@@ -377,7 +387,7 @@ private fun TrackCard(ui: TrackUi, track: TrackViewModel, booking: BookingViewMo
                 "Direction",
                 ui.selectedCode.orEmpty(),
                 ui.variants.map { it.code to it.longName },
-                onPick = track::selectVariant,
+                onPick = track::chooseVariant,
             )
         }
         ui.status?.let { Hint(it) }
@@ -445,5 +455,31 @@ private fun ResultsCard(ui: TripUi, index: StopIndex?, booking: BookingViewModel
             }
         }
         ui.status?.let { Hint(it) }
+    }
+}
+
+
+/** The little info popup for a tapped bus: type, seats, freshness and its next stops. */
+@Composable
+private fun BusInfoCard(v: app.chennaitwo.api.LiveRouteVehicle, only: Boolean, index: StopIndex?, onOnly: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val t = LocalTokens.current
+    val ageS = v.locationUTCTimestamp?.let { runCatching { (System.currentTimeMillis() - java.time.Instant.parse(it).toEpochMilli()) / 1000 }.getOrNull() }
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.surface).border(1.dp, t.line, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(v.number, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text("✕", Modifier.clickable(onClick = onClose).padding(horizontal = 8.dp, vertical = 2.dp), color = t.muted, fontSize = 16.sp)
+        }
+        Text(listOfNotNull(v.serviceTierName ?: v.serviceTierType?.lowercase()?.replaceFirstChar(Char::uppercase), if (v.isUpcomingTrip) "starts later" else null).joinToString(" · ").ifEmpty { "Unknown type" }, fontSize = 13.sp)
+        val seats = listOfNotNull(v.availableSeats?.let { "$it seats free" }, v.occupiedSeats?.let { "$it occupied" })
+        if (seats.isNotEmpty()) Text(seats.joinToString(" · "), fontSize = 13.sp, color = t.inkSoft)
+        ageS?.let { Text("Position ${if (it < 60) "$it s" else "${it / 60} min"} ago", fontSize = 12.sp, color = t.muted) }
+        v.eta.sortedBy { it.etaSeconds }.take(3).forEach { e ->
+            val name = e.stopName.ifEmpty { index?.byCode?.get(e.stopId)?.nm ?: e.stopId }
+            Text("Next: $name · ${(e.etaSeconds + 30) / 60} min", fontSize = 12.sp, color = t.inkSoft)
+        }
+        SmallButton(if (only) "Show all buses" else "Track only this bus", onOnly, Modifier.padding(top = 4.dp))
     }
 }

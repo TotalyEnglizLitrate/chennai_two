@@ -66,7 +66,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun TicketsPanel(vm: TicketsViewModel) {
+fun TicketsPanel(vm: TicketsViewModel, trackedBus: String?, onTrack: (routeCode: String, number: String, on: Boolean) -> Unit) {
     val ui by vm.ui.collectAsState()
     val act by vm.act.collectAsState()
     val t = LocalTokens.current
@@ -89,14 +89,14 @@ fun TicketsPanel(vm: TicketsViewModel) {
         if (view != null) {
             GroupTitle("Active" + if (view.active.isNotEmpty()) " (${view.active.size})" else "")
             if (view.active.isEmpty()) Hint("No active tickets. Book one from the Plan & book tab.")
-            view.active.forEach { JourneyCard(it, live = true, vm::startActivation) }
+            view.active.forEach { JourneyCard(it, live = true, vm::startActivation, trackedBus, onTrack) }
             if (view.past.isNotEmpty()) {
                 var open by rememberSaveable { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Past & expired (${view.past.size})", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = t.inkSoft)
                     Text(if (open) "▴" else "▾", color = t.muted)
                 }
-                if (open) view.past.forEach { JourneyCard(it, live = false, vm::startActivation) }
+                if (open) view.past.forEach { JourneyCard(it, live = false, vm::startActivation, trackedBus, onTrack) }
             }
         } else if (ui.loading) Hint("Loading…")
     }
@@ -110,7 +110,7 @@ private fun GroupTitle(text: String) =
 private fun fmt(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
 @Composable
-private fun JourneyCard(j: BookedJourney, live: Boolean, onActivate: (String, BookedLeg) -> Unit) {
+private fun JourneyCard(j: BookedJourney, live: Boolean, onActivate: (String, BookedLeg) -> Unit, trackedBus: String?, onTrack: (String, String, Boolean) -> Unit) {
     val t = LocalTokens.current
     val now = System.currentTimeMillis()
     // Live tickets are green-tinted like the website's .ticket; past ones are grey.
@@ -131,6 +131,15 @@ private fun JourneyCard(j: BookedJourney, live: Boolean, onActivate: (String, Bo
             Text("${c.originStop?.name.orEmpty()} → ${c.destinationStop?.name.orEmpty()}", fontSize = 13.sp, color = dim)
             Text("${c.ticketNo.joinToString(", ")} — ${phase.label.ifEmpty { TicketRules.otherLabel(leg) }}", fontSize = 13.sp, color = dim)
             Text("${if (phase == LegPhase.EXPIRED) "Expired" else "Valid till"} ${fmt(TicketRules.validUntil(leg))}", fontSize = 12.sp, color = t.muted)
+            // An activated ticket knows its bus: offer to follow just that one on the map.
+            val fleet = c.fleetNo?.takeIf { live && phase == LegPhase.ACTIVATED && it.isNotBlank() }
+            val route = c.routeCode
+            if (fleet != null && route != null) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Track bus $fleet", Modifier.weight(1f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.material3.Switch(checked = trackedBus == fleet, onCheckedChange = { onTrack(route, fleet, it) })
+                }
+            }
             if (phase == LegPhase.NOT_ACTIVATED) {
                 PrimaryButton("Activate on a bus", { onActivate(j.journeyId, leg) }, Modifier.fillMaxWidth().padding(top = 6.dp))
             }
