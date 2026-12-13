@@ -15,6 +15,7 @@ import app.chennaitwo.api.LiveRouteVehicle
 import app.chennaitwo.api.RouteDetails
 import app.chennaitwo.api.StopMasterEntry
 import app.chennaitwo.data.LiveBuses
+import app.chennaitwo.data.RouteOverlap
 import app.chennaitwo.data.StopIndex
 import app.chennaitwo.data.VehicleAnimator
 import app.chennaitwo.data.VehiclePose
@@ -289,18 +290,26 @@ class StopsMapController(
         return JsonObject(mapOf("type" to JsonPrimitive("FeatureCollection"), "features" to JsonArray(features))).toString()
     }
 
-    private fun lineCollection(routes: List<OverlayRoute>): String =
-        JsonObject(mapOf(
-            "type" to JsonPrimitive("FeatureCollection"),
-            "features" to JsonArray(routes.map { o ->
-                val coords = o.route.stops.sortedBy { it.sequenceNum }.map { JsonArray(listOf(JsonPrimitive(it.lon), JsonPrimitive(it.lat))) }
+    /**
+     * Stretches only one route uses are solid; where routes overlap, each gets a dashed copy (k routes, this one i-th)
+     * and the dashes interleave, so every colour shows one after another along the line.
+     */
+    private fun lineCollection(routes: List<OverlayRoute>): String {
+        val paths = routes.map { o -> o.route.stops.sortedBy { it.sequenceNum }.map { it.lat to it.lon } }
+        val features = RouteOverlap.split(paths).flatMap { piece ->
+            val coords = JsonArray(piece.coords.map { (lat, lon) -> JsonArray(listOf(JsonPrimitive(lon), JsonPrimitive(lat))) })
+            val geometry = JsonObject(mapOf("type" to JsonPrimitive("LineString"), "coordinates" to coords))
+            val members = piece.routes.take(MAX_DASHED)
+            members.mapIndexed { i, r ->
                 JsonObject(mapOf(
                     "type" to JsonPrimitive("Feature"),
-                    "geometry" to JsonObject(mapOf("type" to JsonPrimitive("LineString"), "coordinates" to JsonArray(coords))),
-                    "properties" to JsonObject(mapOf("color" to JsonPrimitive(o.color))),
+                    "geometry" to geometry,
+                    "properties" to JsonObject(mapOf("color" to JsonPrimitive(routes[r].color), "k" to JsonPrimitive(members.size), "i" to JsonPrimitive(i))),
                 ))
-            }),
-        )).toString()
+            }
+        }
+        return JsonObject(mapOf("type" to JsonPrimitive("FeatureCollection"), "features" to JsonArray(features))).toString()
+    }
 
     private fun pointCollection(points: List<Triple<Double, Double, Map<String, JsonPrimitive>>>): String =
         JsonObject(mapOf(
@@ -442,12 +451,26 @@ class StopsMapController(
         style.addSource(GeoJsonSource(LIVE_SRC, EMPTY))
         // The route sits under the stop dots, the buses over everything.
         style.addLayerBelow(
-            LineLayer(ROUTE_LINE, ROUTE_LINE_SRC).withProperties(
+            LineLayer(ROUTE_LINE, ROUTE_LINE_SRC).withFilter(Expression.eq(get("k"), 1)).withProperties(
                 lineColor(Expression.toColor(get("color"))),
                 lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
             ),
             clusters(STOP_MODES.first()),
         )
+        // Overlaps: line-dasharray can't vary per feature, so one layer per (k, i). Route i of k is a dash of
+        // DASH widths after i dashes of gap, repeating every k dashes; the zero-length lead-in is invisible with butt caps.
+        for (k in 2..MAX_DASHED) for (i in 0 until k) {
+            val pattern = if (i == 0) arrayOf(DASH, DASH * (k - 1)) else arrayOf(0f, DASH * i, DASH, DASH * (k - 1 - i))
+            style.addLayerBelow(
+                LineLayer("$ROUTE_LINE-$k-$i", ROUTE_LINE_SRC)
+                    .withFilter(Expression.all(Expression.eq(get("k"), k), Expression.eq(get("i"), i))).withProperties(
+                        lineColor(Expression.toColor(get("color"))),
+                        lineWidth(5f), lineCap(Property.LINE_CAP_BUTT), lineJoin(Property.LINE_JOIN_ROUND),
+                        org.maplibre.android.style.layers.PropertyFactory.lineDasharray(pattern),
+                    ),
+                clusters(STOP_MODES.first()),
+            )
+        }
         style.addLayer(
             CircleLayer(ROUTE_STOPS, ROUTE_STOPS_SRC).withProperties(
                 circleColor(Expression.color(android.graphics.Color.WHITE)),
@@ -556,6 +579,8 @@ class StopsMapController(
         const val ROUTE_STOPS_SRC = "route-stops-src"
         const val LIVE_SRC = "live-src"
         const val ROUTE_LINE = "route-line"
+        const val MAX_DASHED = 6 // routes shown side by side on one stretch; any beyond are left out of the dashes
+        const val DASH = 1.6f // dash length, in line widths
         const val ROUTE_STOPS = "route-stops"
         const val LIVE = "live-buses"
         const val USER_SRC = "user-src"
