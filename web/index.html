@@ -25,7 +25,8 @@
       </a>
       <div class="topbar-actions">
         <button id="map-theme-toggle" type="button"></button>
-        <button id="theme-toggle" type="button" aria-label="Switch between light and dark theme" title="Light / dark"></button>
+        <button id="theme-toggle" type="button"></button>
+        <button id="about-open" type="button" aria-label="About Chennai Two" title="About, source and licence">ⓘ</button>
         <div id="account">
           <button id="login-open" class="primary" type="button">Log in</button>
           <div id="account-signed-in" hidden>
@@ -182,6 +183,37 @@
         <button id="demo-back" type="button">Back</button>
         <button id="demo-next" class="primary" type="button">Next</button>
         <button id="demo-notice-ok" class="primary" type="button">OK</button>
+      </div>
+    </dialog>
+
+    <dialog id="about-dialog" aria-labelledby="about-title">
+      <div class="dialog-head">
+        <h2 id="about-title">Chennai Two <span id="about-version" class="step-count"></span></h2>
+        <button id="about-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p class="about-line">An unofficial, fast client for the Chennai One transit app.</p>
+      <dl class="about-list">
+        <dt>Made by</dt>
+        <dd><a href="https://engliz.dev" target="_blank" rel="noopener">engliz.dev</a></dd>
+        <dt>Source</dt>
+        <dd><a href="https://github.com/TotalyEnglizLitrate/chennai_two" target="_blank" rel="noopener">github.com/TotalyEnglizLitrate/chennai_two</a></dd>
+        <dt>Licence</dt>
+        <dd>MIT for the source code. The stop data, API description and branding are excluded; see NOTICE in the repository.</dd>
+        <dt>Map</dt>
+        <dd>&copy; <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</dd>
+      </dl>
+      <h3 class="about-sub">Disclaimers</h3>
+      <ul class="about-disclaimers">
+        <li>Unofficial. Not affiliated with, endorsed by or supported by CUMTA, MTC or the makers of Chennai One. The names and branding belong to their owners.</li>
+        <li>It talks to the Chennai One backend through a reverse-engineered API, which can change or stop working at any time.</li>
+        <li>Booking charges real money to your Chennai One account. Check the fare before you pay; payment happens on the official hosted page.</li>
+        <li>Train (MRTS/suburban) tickets can't be bought here.</li>
+        <li>Live bus positions and arrival times come from the backend and can be late or wrong.</li>
+        <li>Your number, login code and session token pass through the server hosting this site, so prefer hosting your own.</li>
+        <li>Provided as is, with no warranty, under the MIT licence.</li>
+      </ul>
+      <div class="slide-nav">
+        <button id="about-ok" class="primary" type="button">OK</button>
       </div>
     </dialog>
 

@@ -1066,3 +1066,48 @@ label.track-bus input {
 .leaflet-tooltip-top::before {
   border-top-color: var(--line);
 }
+
+/* ---- about dialog ------------------------------------------------------ */
+#about-dialog {
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.about-line {
+  margin: 0 0 0.6rem;
+  font-size: 0.9rem;
+}
+.about-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 0.8rem;
+  margin: 0 0 0.8rem;
+  font-size: 0.85rem;
+}
+.about-list dt {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.about-list dd {
+  margin: 0;
+}
+.about-list a,
+.about-disclaimers a {
+  color: var(--primary);
+}
+.about-sub {
+  margin: 0.2rem 0 0.3rem;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.about-disclaimers {
+  margin: 0 0 1rem;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.about-disclaimers li + li {
+  margin-top: 0.3rem;
+}

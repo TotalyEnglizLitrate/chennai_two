@@ -36,8 +36,13 @@ const client = new ChennaiOneClient({
 });
 
 const themeToggle = document.getElementById("theme-toggle")!;
+// Like the map button, the glyph shows the current theme (☾ dark, ☀ light); the label says what a click does.
 function paintThemeToggle() {
-  themeToggle.textContent = document.documentElement.dataset.theme === "dark" ? "☀" : "☾";
+  const dark = document.documentElement.dataset.theme === "dark";
+  themeToggle.textContent = dark ? "☾" : "☀";
+  const label = `${dark ? "Dark" : "Light"} theme. Switch to ${dark ? "light" : "dark"}`;
+  themeToggle.title = label;
+  themeToggle.setAttribute("aria-label", label);
 }
 themeToggle.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -118,6 +123,12 @@ for (const id of ["train-unsupported-close", "train-unsupported-ok"]) {
     show(0);
   }
 }
+// --- about: source, licence, credit and disclaimers ---
+const aboutDialog = document.getElementById("about-dialog") as HTMLDialogElement;
+document.getElementById("about-version")!.textContent = `v${__APP_VERSION__}`;
+document.getElementById("about-open")!.addEventListener("click", () => aboutDialog.showModal());
+for (const id of ["about-close", "about-ok"]) document.getElementById(id)!.addEventListener("click", () => aboutDialog.close());
+
 const loginOpenBtn = document.getElementById("login-open")!;
 const accountSignedInEl = document.getElementById("account-signed-in")!;
 const phoneForm = document.getElementById("phone-form") as HTMLFormElement;

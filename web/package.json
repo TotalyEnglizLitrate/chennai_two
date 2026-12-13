@@ -1,6 +1,6 @@
 {
   "name": "@chennai-one/web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Preliminary web client for the Chennai One API, to A/B the real RN app's map/tracking responsiveness against a plain browser SPA using the same backend.",
   "type": "module",
