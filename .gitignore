@@ -5,3 +5,6 @@ capture/
 node_modules/
 */dist/
 web/.env
+android/.gradle/
+android/**/build/
+android/local.properties

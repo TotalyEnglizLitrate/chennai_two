@@ -59,6 +59,10 @@
           default = pkgs.mkShell {
             packages = with pkgs; [ openssl mitmproxy hermes-dec apkeditor apktool jadx apksigner android-tools jre ];
           };
+          # nix develop .#android -- android/ (native Kotlin client)
+          android = pkgs.mkShell {
+            packages = [ pkgs.gradle pkgs.jdk21 ];
+          };
           # nix develop .#web -- sdk/ + web/ (preliminary web client, see STACK.md)
           web = pkgs.mkShell {
             packages = with pkgs; [ nodejs_22 ];
