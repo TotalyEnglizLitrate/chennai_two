@@ -273,6 +273,13 @@ fun MapScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { track.live(code).collect(track::onLive) }
     }
 
+    // Like the website's "Showing search results" bar: shown while a route, a result or a pin is on the map.
+    val searchActive = focus != Focus.NONE && (tui.route != null || tripUi.outcome != null || tripUi.searching || tripUi.pinA != null || tripUi.pinB != null)
+    val quitSearch = {
+        track.clear(); trip.clear(); arming = null; controller?.arm(null); focus = Focus.NONE
+    }
+    androidx.activity.compose.BackHandler(enabled = searchActive, onBack = quitSearch)
+
     // Typing needs room: lift the sheet to full height while the keyboard is up.
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.FULL }
@@ -338,6 +345,7 @@ fun MapScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (tab == HomeTab.PLAN) {
+                            if (searchActive) SearchBar(quitSearch)
                             OfflineLine(offline, vm::downloadOffline)
                             TrackCard(tui, track, booking)
                             StopsCard(tripUi, trip)
@@ -358,6 +366,19 @@ fun MapScreen(
                 }
             }
         }
+    }
+}
+
+/** "Showing search results" with a way out: clears the route, results and pins and brings every stop back. */
+@Composable
+private fun SearchBar(onQuit: () -> Unit) {
+    val t = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(t.surface).border(1.dp, t.line, RoundedCornerShape(10.dp)).padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Showing search results", Modifier.weight(1f), fontSize = 13.sp, color = t.inkSoft)
+        PlainButton("Quit search", onQuit)
     }
 }
 
