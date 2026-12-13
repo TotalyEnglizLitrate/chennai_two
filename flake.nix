@@ -43,6 +43,14 @@
             cmdLineToolsVersion = "13.0";
           };
           sdkRoot = "${sdk.androidsdk}/libexec/android-sdk";
+          # Lean SDK for building android/ (no emulator or system images).
+          buildSdk = androidPkgs.androidenv.composeAndroidPackages {
+            platformVersions = [ "35" ];
+            buildToolsVersions = [ "35.0.0" ];
+            includeEmulator = false;
+            includeSystemImages = false;
+          };
+          buildSdkRoot = "${buildSdk.androidsdk}/libexec/android-sdk";
         in {
           # nix develop .#emulator
           emulator = pkgs.mkShell {
@@ -61,7 +69,11 @@
           };
           # nix develop .#android -- android/ (native Kotlin client)
           android = pkgs.mkShell {
-            packages = [ pkgs.gradle pkgs.jdk21 ];
+            packages = [ pkgs.gradle pkgs.jdk21 buildSdk.androidsdk pkgs.android-tools ];
+            ANDROID_HOME = buildSdkRoot;
+            ANDROID_SDK_ROOT = buildSdkRoot;
+            # AGP's downloaded aapt2 is a dynamically linked binary that NixOS can't run; use the SDK's.
+            GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${buildSdkRoot}/build-tools/35.0.0/aapt2";
           };
           # nix develop .#web -- sdk/ + web/ (preliminary web client, see STACK.md)
           web = pkgs.mkShell {
