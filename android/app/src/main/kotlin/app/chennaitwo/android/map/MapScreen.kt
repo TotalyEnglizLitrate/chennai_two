@@ -177,7 +177,6 @@ fun MapScreen(
     var stopsCardTop by remember { mutableStateOf(0) }
     var scrollToStops by remember { mutableStateOf(0) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
-    if (showAbout) app.chennaitwo.android.ui.AboutDialog { showAbout = false }
     // The map follows its own theme button; "system" means the app's current light/dark.
     val dark = theme.isDark(appDark)
 
@@ -298,6 +297,7 @@ fun MapScreen(
     LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.FULL }
 
     val t = LocalTokens.current
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showAbout = true }, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -379,6 +379,8 @@ fun MapScreen(
                 }
             }
         }
+    }
+    if (showAbout) app.chennaitwo.android.ui.AboutScreen { showAbout = false }
     }
 }
 

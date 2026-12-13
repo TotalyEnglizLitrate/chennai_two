@@ -33,7 +33,7 @@ fun LoginScreen(vm: LoginViewModel) {
     val ui by vm.ui.collectAsState()
     val t = LocalTokens.current
     var showAbout by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    if (showAbout) AboutDialog { showAbout = false }
+    if (showAbout) { AboutScreen { showAbout = false }; return }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         Row(
             Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
