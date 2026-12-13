@@ -2,6 +2,13 @@ package app.chennaitwo.android.booking
 
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.sp
+import app.chennaitwo.android.ui.LocalTokens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,11 +73,15 @@ fun BookingHost(vm: BookingViewModel, modifier: Modifier = Modifier) {
     ticket?.let { TicketDialog(it, vm) }
     journey?.let { JourneyDialog(it, vm) }
     banner?.let { b ->
-        Card(modifier.fillMaxWidth()) {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(b.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                if (b.finished) TextButton(onClick = vm::dismissBanner) { Text("OK") }
-            }
+        // The website's #status: accent-tinted, bordered.
+        val t = LocalTokens.current
+        Row(
+            modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(lerp(t.surface, t.accent, 0.14f))
+                .border(1.dp, lerp(t.surface, t.accent, 0.45f), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(b.message, Modifier.weight(1f), fontSize = 13.sp, color = t.inkSoft)
+            if (b.finished) TextButton(onClick = vm::dismissBanner) { Text("OK") }
         }
     }
 }

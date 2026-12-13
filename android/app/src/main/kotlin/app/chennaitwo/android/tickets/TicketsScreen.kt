@@ -11,7 +11,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import app.chennaitwo.android.ui.Hint
+import app.chennaitwo.android.ui.LocalTokens
+import app.chennaitwo.android.ui.PlainButton
+import app.chennaitwo.android.ui.PrimaryButton
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -51,63 +66,80 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun TicketsScreen(vm: TicketsViewModel, modifier: Modifier = Modifier) {
+fun TicketsPanel(vm: TicketsViewModel) {
     val ui by vm.ui.collectAsState()
     val act by vm.act.collectAsState()
+    val t = LocalTokens.current
     LaunchedEffect(Unit) { vm.refresh() }
 
-    // A ticket QR is a credential: keep it out of screenshots and the recents thumbnail while this screen is up.
+    // A ticket QR is a credential: keep it out of screenshots and the recents thumbnail while this panel is up.
     val activity = LocalActivity.current
     DisposableEffect(activity) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 
-    Column(modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("My tickets", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = { vm.refresh(force = true) }, enabled = !ui.loading) { Text(if (ui.loading) "Loading…" else "Refresh") }
+            Text("My tickets", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp))
+            PlainButton(if (ui.loading) "Loading…" else "Refresh", { vm.refresh(force = true) }, enabled = !ui.loading)
         }
-        ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         val view = ui.view
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (view != null && view.active.isEmpty()) item { Text("No active tickets. Book one from the Map tab.") }
-            items(view?.active.orEmpty(), key = { it.journeyId }) { JourneyCard(it, live = true, vm::startActivation) }
-            if (!view?.past.isNullOrEmpty()) {
-                item { Text("Past (${view!!.past.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                items(view!!.past, key = { "p" + it.journeyId }) { JourneyCard(it, live = false, vm::startActivation) }
+        if (view != null) {
+            GroupTitle("Active" + if (view.active.isNotEmpty()) " (${view.active.size})" else "")
+            if (view.active.isEmpty()) Hint("No active tickets. Book one from the Plan & book tab.")
+            view.active.forEach { JourneyCard(it, live = true, vm::startActivation) }
+            if (view.past.isNotEmpty()) {
+                var open by rememberSaveable { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Past & expired (${view.past.size})", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = t.inkSoft)
+                    Text(if (open) "▴" else "▾", color = t.muted)
+                }
+                if (open) view.past.forEach { JourneyCard(it, live = false, vm::startActivation) }
             }
-        }
+        } else if (ui.loading) Hint("Loading…")
     }
     act?.let { ActivationDialog(it, vm) }
 }
+
+@Composable
+private fun GroupTitle(text: String) =
+    Text(text.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, color = LocalTokens.current.muted)
 
 private fun fmt(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
 @Composable
 private fun JourneyCard(j: BookedJourney, live: Boolean, onActivate: (String, BookedLeg) -> Unit) {
+    val t = LocalTokens.current
     val now = System.currentTimeMillis()
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            j.legs.filter(TicketRules::isBusLeg).forEach { leg ->
-                val c = leg.legExtraInfo!!.contents!!
-                val phase = TicketRules.phase(leg, now, journeyExpired = !live)
-                if (!j.isSingleMode) Text("Leg ${leg.order}", style = MaterialTheme.typography.labelSmall)
-                Text(c.routeName.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                Text("${c.originStop?.name.orEmpty()} → ${c.destinationStop?.name.orEmpty()}")
-                Text("${c.ticketNo.joinToString(", ")} — ${phase.label.ifEmpty { TicketRules.otherLabel(leg) }}")
-                val till = TicketRules.validUntil(leg)
-                Text("${if (phase == LegPhase.EXPIRED) "Expired" else "Valid till"} ${fmt(till)}", style = MaterialTheme.typography.bodySmall)
-                if (phase == LegPhase.NOT_ACTIVATED) {
-                    TextButton(onClick = { onActivate(j.journeyId, leg) }) { Text("Activate on a bus") }
-                }
+    // Live tickets are green-tinted like the website's .ticket; past ones are grey.
+    val bg = if (live) lerp(t.surface, t.green, 0.10f) else MaterialTheme.colorScheme.surfaceVariant
+    val border = if (live) lerp(t.surface, t.green, 0.45f) else t.border
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(bg).border(1.dp, border, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        val bus = j.legs.filter(TicketRules::isBusLeg)
+        bus.forEachIndexed { n, leg ->
+            if (n > 0) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = t.muted.copy(alpha = 0.5f))
+            val c = leg.legExtraInfo!!.contents!!
+            val phase = TicketRules.phase(leg, now, journeyExpired = !live)
+            val dim = if (live) Color.Unspecified else t.muted
+            if (!j.isSingleMode) Text("Leg ${leg.order}", fontSize = 12.sp, color = t.muted)
+            Text(c.routeName.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = dim)
+            Text("${c.originStop?.name.orEmpty()} → ${c.destinationStop?.name.orEmpty()}", fontSize = 13.sp, color = dim)
+            Text("${c.ticketNo.joinToString(", ")} — ${phase.label.ifEmpty { TicketRules.otherLabel(leg) }}", fontSize = 13.sp, color = dim)
+            Text("${if (phase == LegPhase.EXPIRED) "Expired" else "Valid till"} ${fmt(TicketRules.validUntil(leg))}", fontSize = 12.sp, color = t.muted)
+            if (phase == LegPhase.NOT_ACTIVATED) {
+                PrimaryButton("Activate on a bus", { onActivate(j.journeyId, leg) }, Modifier.fillMaxWidth().padding(top = 6.dp))
             }
-            // One QR per journey, only while the ticket is live. Never logged or stored.
-            val qr = j.unifiedQR
-            if (live && qr != null) {
-                val text = remember(qr) { qr.toString() }
-                QrCode(text, Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).heightIn(max = 260.dp).aspectRatio(1f))
-            }
+        }
+        // One QR per journey, only while the ticket is live. Never logged or stored.
+        val qr = j.unifiedQR
+        if (live && qr != null) {
+            val text = remember(qr) { qr.toString() }
+            QrCode(text, Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally).heightIn(max = 240.dp).aspectRatio(1f))
         }
     }
 }

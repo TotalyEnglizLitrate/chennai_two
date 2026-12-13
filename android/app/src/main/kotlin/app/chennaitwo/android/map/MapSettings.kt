@@ -23,6 +23,15 @@ class MapSettings(context: Context) {
 
     val theme: Flow<MapTheme> = ds.data.map { p -> p[key]?.let { runCatching { MapTheme.valueOf(it) }.getOrNull() } ?: MapTheme.SYSTEM }
 
+    private val appKey = stringPreferencesKey("app_theme")
+
+    /** The app's own light/dark choice (the website's second header button); SYSTEM until the rider picks. */
+    val appTheme: Flow<MapTheme> = ds.data.map { p -> p[appKey]?.let { runCatching { MapTheme.valueOf(it) }.getOrNull() } ?: MapTheme.SYSTEM }
+
+    suspend fun setAppTheme(theme: MapTheme) {
+        ds.edit { it[appKey] = theme.name }
+    }
+
     suspend fun setTheme(theme: MapTheme) {
         ds.edit { it[key] = theme.name }
     }

@@ -1,67 +1,76 @@
 package app.chennaitwo.android.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
+/** The website's login popup, as a screen: brand header, +91 field, then the code step. */
 @Composable
 fun LoginScreen(vm: LoginViewModel) {
     val ui by vm.ui.collectAsState()
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, androidx.compose.ui.Alignment.CenterVertically),
-    ) {
-        Text("Chennai Two", style = MaterialTheme.typography.headlineMedium)
-        Text("Sign in with your Chennai One number.", style = MaterialTheme.typography.bodyMedium)
-
-        if (!ui.codeStep) {
-            OutlinedTextField(
-                value = ui.phone,
-                onValueChange = vm::onPhone,
-                label = { Text("Mobile number") },
-                prefix = { Text("+91 ") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = vm::sendCode,
-                enabled = !ui.busy && ui.cooldownSeconds == 0L && ui.phone.length == 10,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (ui.cooldownSeconds > 0) "Try again in ${ui.cooldownSeconds / 60}:${"%02d".format(ui.cooldownSeconds % 60)}" else "Send code")
-            }
-        } else {
-            Text("Code sent to +91 ${ui.phone}")
-            OutlinedTextField(
-                value = ui.otp,
-                onValueChange = vm::onOtp,
-                label = { Text("Code") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(onClick = vm::verify, enabled = !ui.busy && ui.otp.length >= 4, modifier = Modifier.fillMaxWidth()) {
-                Text("Sign in")
-            }
-            TextButton(onClick = vm::changeNumber, enabled = !ui.busy) { Text("Use a different number") }
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        Row(
+            Modifier.fillMaxWidth().background(t.brand).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            BrandMark()
+            Text("Chennai Two", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
         }
-
-        ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(16.dp), Alignment.TopCenter) {
+            Section(null, Modifier.widthIn(max = 420.dp).padding(top = 24.dp)) {
+                Text("Log in", style = MaterialTheme.typography.titleLarge)
+                Hint("Use the mobile number of your Chennai One account. We'll text you a one-time code.")
+                if (!ui.codeStep) {
+                    Field(
+                        label = "Mobile number",
+                        value = ui.phone,
+                        onChange = vm::onPhone,
+                        prefix = "+91",
+                        placeholder = "10-digit number",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    )
+                    PrimaryButton(
+                        if (ui.cooldownSeconds > 0) "Try again in ${ui.cooldownSeconds / 60}:${"%02d".format(ui.cooldownSeconds % 60)}" else "Send code",
+                        onClick = vm::sendCode,
+                        enabled = !ui.busy && ui.cooldownSeconds == 0L && ui.phone.length == 10,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Field(
+                        label = "Enter the code we sent you",
+                        value = ui.otp,
+                        onChange = vm::onOtp,
+                        placeholder = "Code",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    )
+                    PrimaryButton("Verify and log in", onClick = vm::verify, enabled = !ui.busy && ui.otp.length >= 4, modifier = Modifier.fillMaxWidth())
+                    Box(Modifier.fillMaxWidth(), Alignment.Center) { LinkButton("Use a different number", vm::changeNumber, enabled = !ui.busy) }
+                }
+                ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
     }
 }
+

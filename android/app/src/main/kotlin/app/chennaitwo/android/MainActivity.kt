@@ -1,6 +1,11 @@
 package app.chennaitwo.android
 
 import android.os.Bundle
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import app.chennaitwo.android.map.MapTheme
+import app.chennaitwo.android.ui.ChennaiTheme
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,7 +34,6 @@ import app.chennaitwo.android.map.MapScreen
 import app.chennaitwo.android.map.MapViewModel
 import app.chennaitwo.android.map.TrackViewModel
 import app.chennaitwo.android.map.TripViewModel
-import app.chennaitwo.android.tickets.TicketsScreen
 import app.chennaitwo.android.tickets.TicketsViewModel
 import app.chennaitwo.android.ui.LoginScreen
 import app.chennaitwo.android.ui.LoginViewModel
@@ -41,13 +45,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ChennaiTwoApp
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
+            val appTheme by app.mapSettings.appTheme.collectAsState(initial = MapTheme.SYSTEM)
+            val appDark = appTheme.isDark(isSystemInDarkTheme())
+            val scope = rememberCoroutineScope()
+            ChennaiTheme(appDark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     LaunchedEffect(Unit) { app.auth.restore() }
                     val state by app.auth.state.collectAsState()
                     when (state) {
                         AuthState.Unknown -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                        AuthState.LoggedIn -> MapHome(app)
+                        AuthState.LoggedIn -> MapHome(app, appDark) { scope.launch { app.mapSettings.setAppTheme(if (appDark) MapTheme.LIGHT else MapTheme.DARK) } }
                         else -> {
                             val vm: LoginViewModel = viewModel(factory = LoginViewModel.factory(app.auth))
                             LoginScreen(vm)
@@ -62,7 +69,7 @@ class MainActivity : ComponentActivity() {
 private enum class HomeTab(val label: String) { MAP("Map"), TICKETS("My tickets") }
 
 @androidx.compose.runtime.Composable
-private fun MapHome(app: ChennaiTwoApp) {
+private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, onToggleAppTheme: () -> Unit) {
     val vm: MapViewModel = viewModel(
         factory = MapViewModel.factory(app.mapSettings, app.basemapStyles, app.offlineMap, app::loadStops),
     )
@@ -75,23 +82,9 @@ private fun MapHome(app: ChennaiTwoApp) {
     val booking: BookingViewModel = viewModel(
         factory = BookingViewModel.factory(app.booking, app.sessionStore::deviceId) { app.auth.onInvalidToken() },
     )
-    val ticketsVm: TicketsViewModel = viewModel(
+    val tickets: TicketsViewModel = viewModel(
         factory = TicketsViewModel.factory(app.tickets, app.activation) { app.auth.onInvalidToken() },
     )
-    var tab by rememberSaveable { mutableStateOf(HomeTab.MAP) }
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                HomeTab.entries.forEach { t ->
-                    NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = {}, label = { Text(t.label) }, alwaysShowLabel = true)
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-            // The map stays composed under the tickets so it keeps its camera and offline state.
-            MapScreen(vm, track, trip, booking)
-            if (tab == HomeTab.TICKETS) Surface(Modifier.fillMaxSize()) { TicketsScreen(ticketsVm) }
-        }
-    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    MapScreen(vm, track, trip, booking, tickets, appDark, onToggleAppTheme) { scope.launch { app.auth.logout() } }
 }

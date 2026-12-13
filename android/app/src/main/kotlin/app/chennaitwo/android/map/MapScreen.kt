@@ -3,45 +3,36 @@ package app.chennaitwo.android.map
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.view.Display
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import kotlin.math.roundToInt
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.ui.graphics.Color
-import app.chennaitwo.api.LatLon
-import app.chennaitwo.api.StopMasterEntry
-import app.chennaitwo.api.VehicleMode
-import app.chennaitwo.android.booking.BookingHost
-import app.chennaitwo.android.booking.BookingViewModel
-import app.chennaitwo.data.OverlayColors
-import app.chennaitwo.data.StopIndex
-import app.chennaitwo.data.StopResolver
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.text.input.ImeAction
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,23 +40,57 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
+import app.chennaitwo.android.booking.BookingHost
+import app.chennaitwo.android.booking.BookingViewModel
+import app.chennaitwo.android.tickets.TicketsPanel
+import app.chennaitwo.android.tickets.TicketsViewModel
+import app.chennaitwo.android.ui.BrandMark
+import app.chennaitwo.android.ui.Field
+import app.chennaitwo.android.ui.Hint
+import app.chennaitwo.android.ui.LinkButton
+import app.chennaitwo.android.ui.LocalTokens
+import app.chennaitwo.android.ui.PlainButton
+import app.chennaitwo.android.ui.PrimaryButton
+import app.chennaitwo.android.ui.Section
+import app.chennaitwo.android.ui.Select
+import app.chennaitwo.android.ui.SmallButton
+import app.chennaitwo.android.ui.Suggestions
+import app.chennaitwo.android.ui.Swatch
+import app.chennaitwo.api.LatLon
+import app.chennaitwo.api.VehicleMode
+import app.chennaitwo.data.OverlayColors
+import app.chennaitwo.data.StopIndex
+import app.chennaitwo.data.StopResolver
 import app.chennaitwo.data.label
+import kotlin.math.roundToInt
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 private val CHENNAI = LatLng(13.0827, 80.2707)
-private enum class SearchTab { STOPS, BUS, TRIP }
+private enum class Focus { NONE, BUS, TRIP }
+private enum class Sheet { PEEK, HALF, FULL }
+private enum class HomeTab { PLAN, TICKETS }
 
 private const val TRACK_COLOUR = "#7aa2f7"
 
@@ -79,41 +104,74 @@ private fun maxRefreshRate(context: Context): Int {
 private fun themeGlyph(t: MapTheme) = when (t) { MapTheme.SYSTEM -> "◐"; MapTheme.LIGHT -> "☀"; MapTheme.DARK -> "☾" }
 private fun themeLabel(t: MapTheme) = when (t) { MapTheme.SYSTEM -> "Map follows system"; MapTheme.LIGHT -> "Map pinned light"; MapTheme.DARK -> "Map pinned dark" }
 
+
+
 @Composable
-private fun OfflineStatusLine(status: OfflineStatus, onDownload: () -> Unit) {
-    when (status) {
-        OfflineStatus.Checking, OfflineStatus.Ready -> {}
-        is OfflineStatus.Downloading -> Text(
-            if (status.total > 0) "Saving the Chennai map for offline use… ${status.done * 100 / status.total}%" else "Saving the Chennai map for offline use…",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-        OfflineStatus.WaitingForWifi -> TextButton(onClick = onDownload) { Text("Save the Chennai map for offline use (waiting for Wi-Fi)") }
-        is OfflineStatus.Failed -> Text(
-            "Offline map: ${status.message}",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+private fun BarButton(text: String, onClick: () -> Unit, description: String? = null) {
+    val t = LocalTokens.current
+    Box(
+        Modifier.heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, t.border, RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 11.dp),
+        Alignment.Center,
+    ) { Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface) }
+}
+
+/** The website's header: logo, name, the two theme buttons and Log out. */
+@Composable
+private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onLogout: () -> Unit) {
+    val t = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().height(52.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BrandMark()
+        Text("Chennai Two", Modifier.padding(start = 9.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            BarButton("Map ${themeGlyph(mapTheme)}", onMapTheme)
+            BarButton(if (appDark) "☀" else "☾", onAppTheme)
+            BarButton("Log out", onLogout)
+        }
     }
 }
 
 @Composable
-fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel, booking: BookingViewModel) {
+private fun OfflineLine(status: OfflineStatus, onDownload: () -> Unit) {
+    when (status) {
+        OfflineStatus.Checking, OfflineStatus.Ready -> {}
+        is OfflineStatus.Downloading -> Hint(
+            if (status.total > 0) "Saving the Chennai map for offline use… ${status.done * 100 / status.total}%" else "Saving the Chennai map for offline use…",
+        )
+        OfflineStatus.WaitingForWifi -> LinkButton("Save the Chennai map for offline use (waiting for Wi-Fi)", onDownload)
+        is OfflineStatus.Failed -> Hint("Offline map: ${status.message}")
+    }
+}
+
+@Composable
+fun MapScreen(
+    vm: MapViewModel,
+    track: TrackViewModel,
+    trip: TripViewModel,
+    booking: BookingViewModel,
+    tickets: TicketsViewModel,
+    appDark: Boolean,
+    onToggleAppTheme: () -> Unit,
+    onLogout: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val index by vm.index.collectAsState()
     val theme by vm.theme.collectAsState()
     val modes by vm.modes.collectAsState()
-    val selected by vm.selected.collectAsState()
-    val query by vm.query.collectAsState()
-    val results by vm.results.collectAsState()
     val offline by vm.offlineStatus.collectAsState()
     val tui by track.ui.collectAsState()
     val tripUi by trip.ui.collectAsState()
-    var tab by remember { mutableStateOf(SearchTab.STOPS) }
+    val ticketsUi by tickets.ui.collectAsState()
+    var focus by remember { mutableStateOf(Focus.NONE) }
     var arming by remember { mutableStateOf<Pin?>(null) }
-    val systemDark = isSystemInDarkTheme()
-    val dark = theme.isDark(systemDark)
+    var tab by rememberSaveable { mutableStateOf(HomeTab.PLAN) }
+    var sheet by rememberSaveable { mutableStateOf(Sheet.HALF) }
+    // The map follows its own theme button; "system" means the app's current light/dark.
+    val dark = theme.isDark(appDark)
 
     // MapLibre caps its own frame rate; lift the cap to the display's fastest mode so glides can run at 90/120 Hz.
     val mapView = remember {
@@ -148,11 +206,22 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel, book
         val idx = index ?: return@LaunchedEffect
         mapView.getMapAsync { map ->
             map.cameraPosition = CameraPosition.Builder().target(CHENNAI).zoom(11.0).build()
-            controller = StopsMapController(map, idx, onStopTapped = vm::select, onVehicleTapped = track::onVehicleTapped).also { c ->
+            controller = StopsMapController(map, idx, onStopTapped = { stop ->
+                stop ?: return@StopsMapController
+                // Like the website: the first tapped stop is From, the second is To (a third starts over).
+                val cur = trip.ui.value
+                val mode = VehicleMode.entries.firstOrNull { it.api == stop.vt } ?: VehicleMode.BUS
+                val asOrigin = cur.origin == null || cur.destination != null || mode != cur.mode
+                trip.fromMapStop(stop, asOrigin)
+                tab = HomeTab.PLAN
+                if (sheet == Sheet.PEEK) sheet = Sheet.HALF
+            }, onVehicleTapped = track::onVehicleTapped).also { c ->
                 c.enablePinDragging(mapView)
                 c.onPinsChanged = { a, b ->
                     arming = null
+                    focus = Focus.TRIP
                     trip.onPins(a?.let { LatLon(it.latitude, it.longitude) }, b?.let { LatLon(it.latitude, it.longitude) })
+                    if (sheet == Sheet.PEEK) sheet = Sheet.HALF
                 }
             }
         }
@@ -170,138 +239,103 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel, book
     // Bus tracking: the route master loads once, the route and buses follow the view model,
     // and polling runs only while the screen is visible (one routeServiceability call per 5 s).
     LaunchedEffect(Unit) { track.start() }
-    // Each tab shows its own thing on the map: nothing, the tracked route, or the trip's routes and pins.
-    LaunchedEffect(controller, tab, tui.route, tripUi.outcome) {
-        val routes = when (tab) {
-            SearchTab.STOPS -> emptyList()
-            SearchTab.BUS -> listOfNotNull(tui.route?.let { OverlayRoute(it, TRACK_COLOUR) })
-            SearchTab.TRIP -> tripUi.outcome?.let { out ->
+    // The map shows whichever search ran last: the tracked bus, or the trip's routes and pins.
+    LaunchedEffect(tui.route) { if (tui.route != null) focus = Focus.BUS }
+    LaunchedEffect(tripUi.outcome) { if (tripUi.outcome != null) focus = Focus.TRIP }
+    LaunchedEffect(tripUi.pinA, tripUi.pinB) { if (tripUi.pinA != null || tripUi.pinB != null) focus = Focus.TRIP }
+    LaunchedEffect(controller, focus, tui.route, tripUi.outcome) {
+        val routes = when (focus) {
+            Focus.NONE -> emptyList()
+            Focus.BUS -> listOfNotNull(tui.route?.let { OverlayRoute(it, TRACK_COLOUR) })
+            Focus.TRIP -> tripUi.outcome?.let { out ->
                 out.routes.mapIndexed { i, r -> OverlayRoute(r, OverlayColors.colorFor(r, i, out.mode)) }
             }.orEmpty()
         }
         controller?.showRoutes(routes)
     }
-    LaunchedEffect(controller, tab, tui.vehicles) { controller?.showVehicles(if (tab == SearchTab.BUS) tui.vehicles else emptyList()) }
-    LaunchedEffect(controller, tab, tripUi.pinA, tripUi.pinB) {
-        val onTrip = tab == SearchTab.TRIP
+    LaunchedEffect(controller, focus, tui.vehicles) { controller?.showVehicles(if (focus == Focus.BUS) tui.vehicles else emptyList()) }
+    LaunchedEffect(controller, focus, tripUi.pinA, tripUi.pinB) {
+        val onTrip = focus == Focus.TRIP
         controller?.setPins(
             tripUi.pinA?.takeIf { onTrip }?.let { LatLng(it.lat, it.lon) },
             tripUi.pinB?.takeIf { onTrip }?.let { LatLng(it.lat, it.lon) },
         )
     }
-    LaunchedEffect(tui.selectedCode, tab == SearchTab.BUS) {
-        val code = tui.selectedCode?.takeIf { tab == SearchTab.BUS } ?: return@LaunchedEffect
+    LaunchedEffect(tui.selectedCode, focus == Focus.BUS) {
+        val code = tui.selectedCode?.takeIf { focus == Focus.BUS } ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { track.live(code).collect(track::onLive) }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+    // Typing needs room: lift the sheet to full height while the keyboard is up.
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.FULL }
 
-        Column(Modifier.safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = tab == SearchTab.STOPS, onClick = { tab = SearchTab.STOPS }, label = { Text("Stops") })
-                FilterChip(selected = tab == SearchTab.BUS, onClick = { tab = SearchTab.BUS }, label = { Text("Bus number") })
-                FilterChip(selected = tab == SearchTab.TRIP, onClick = { tab = SearchTab.TRIP }, label = { Text("Trip") })
-            }
-            if (tab == SearchTab.STOPS) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = vm::setQuery,
-                    placeholder = { Text("Search stops") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
-                )
-                if (results.isNotEmpty()) {
-                    Card(Modifier.fillMaxWidth()) {
-                        LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                            items(results, key = { it.cd }) { stop ->
-                                Text(
-                                    stop.label,
-                                    modifier = Modifier.fillMaxWidth().clickable { vm.pick(stop); controller?.flyTo(stop) }.padding(12.dp),
-                                )
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, onLogout)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+
+            val target = when (sheet) { Sheet.PEEK -> 56.dp; Sheet.HALF -> maxHeight * 0.46f; Sheet.FULL -> maxHeight - 8.dp }
+            val height by animateDpAsState(target, label = "sheet")
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height)
+                    .shadow(12.dp, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(t.bg),
+            ) {
+                // Sticky head: drag handle + the two tabs.
+                Column(Modifier.fillMaxWidth().background(t.bg)) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .pointerInput(Unit) {
+                                var drag = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { drag = 0f },
+                                    onDragEnd = {
+                                        sheet = when {
+                                            drag < -40 -> if (sheet == Sheet.PEEK) Sheet.HALF else Sheet.FULL
+                                            drag > 40 -> if (sheet == Sheet.FULL) Sheet.HALF else Sheet.PEEK
+                                            else -> sheet
+                                        }
+                                    },
+                                ) { _, dy -> drag += dy }
                             }
+                            .clickable { sheet = if (sheet == Sheet.PEEK) Sheet.HALF else Sheet.PEEK }
+                            .padding(top = 9.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(t.border))
+                        Text("Find, book & tickets", Modifier.padding(top = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = t.muted)
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        TabButton("Plan & book", tab == HomeTab.PLAN, Modifier.weight(1f), badge = null) { tab = HomeTab.PLAN; if (sheet == Sheet.PEEK) sheet = Sheet.HALF }
+                        TabButton("My tickets", tab == HomeTab.TICKETS, Modifier.weight(1f), badge = ticketsUi.view?.active?.size?.takeIf { it > 0 }) {
+                            tab = HomeTab.TICKETS; if (sheet == Sheet.PEEK) sheet = Sheet.HALF
                         }
                     }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
                 }
-            } else if (tab == SearchTab.BUS) {
-                OutlinedTextField(
-                    value = tui.query,
-                    onValueChange = track::setQuery,
-                    placeholder = { Text(if (tui.masterReady) "Bus number, e.g. 29C" else "Loading bus routes…") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { track.pickNumber(tui.query) }),
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
-                )
-                if (tui.suggestions.isNotEmpty()) {
-                    Card(Modifier.fillMaxWidth()) {
-                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                            items(tui.suggestions, key = { it }) { number ->
-                                Text(number, Modifier.fillMaxWidth().clickable { track.pickNumber(number) }.padding(12.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp).navigationBarsPadding().padding(bottom = 72.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (tab == HomeTab.PLAN) {
+                            OfflineLine(offline, vm::downloadOffline)
+                            TrackCard(tui, track, booking)
+                            StopsCard(tripUi, trip)
+                            PinsCard(tripUi, trip, arming) { pin ->
+                                arming = pin
+                                controller?.arm(pin)
+                                if (pin != null) sheet = Sheet.PEEK // get out of the way so the map can be tapped
                             }
+                            ResultsCard(tripUi, index, booking)
+                        } else {
+                            TicketsPanel(tickets)
                         }
                     }
-                }
-                if (tui.variants.size > 1) {
-                    var open by remember { mutableStateOf(false) }
-                    val current = tui.variants.firstOrNull { it.code == tui.selectedCode }
-                    Box {
-                        TextButton(
-                            onClick = { open = true },
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
-                        ) { Text("Direction / branch: ${current?.longName ?: "pick one"}") }
-                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            tui.variants.forEach { v ->
-                                DropdownMenuItem(text = { Text(v.longName) }, onClick = { open = false; track.selectVariant(v.code) })
-                            }
-                        }
-                    }
-                }
-                tui.status?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                tui.route?.let { route ->
-                    Row {
-                        TextButton(onClick = { booking.openTicket(route) }) { Text("Buy ticket") }
-                        TextButton(onClick = track::clear) { Text("Clear route") }
-                    }
-                }
-            } else {
-                TripPanel(
-                    ui = tripUi,
-                    arming = arming,
-                    onArm = { pin -> arming = pin; controller?.arm(pin) },
-                    trip = trip,
-                    index = index,
-                    booking = booking,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
-                    FilterChip(selected = m in modes, onClick = { vm.toggleMode(m) }, label = { Text(label) })
-                }
-                TextButton(onClick = vm::cycleTheme) { Text("${themeGlyph(theme)} ${themeLabel(theme)}") }
-            }
-            OfflineStatusLine(offline, onDownload = vm::downloadOffline)
-        }
-
-        BookingHost(booking, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp))
-
-        selected?.let { stop ->
-            Card(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp).fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(stop.nm, style = MaterialTheme.typography.titleMedium)
-                    stop.pf?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    stop.ad?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    Row {
-                        TextButton(onClick = { trip.fromMapStop(stop, asOrigin = true); tab = SearchTab.TRIP; vm.select(null) }) { Text("From here") }
-                        TextButton(onClick = { trip.fromMapStop(stop, asOrigin = false); tab = SearchTab.TRIP; vm.select(null) }) { Text("To here") }
-                        TextButton(onClick = { vm.select(null) }) { Text("Close") }
-                    }
+                    // The website's sticky status bar: payment and booking progress.
+                    BookingHost(booking, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
                 }
             }
         }
@@ -309,83 +343,107 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel, book
 }
 
 @Composable
-private fun TripPanel(ui: TripUi, arming: Pin?, onArm: (Pin?) -> Unit, trip: TripViewModel, index: StopIndex?, booking: BookingViewModel) {
-    val surface = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(VehicleMode.BUS to "Bus", VehicleMode.METRO to "Metro", VehicleMode.SUBWAY to "Train").forEach { (m, label) ->
-            FilterChip(selected = ui.mode == m, onClick = { trip.setMode(m) }, label = { Text(label) })
-        }
-    }
-    StopField("From", ui.originQuery, ui.originSuggestions, trip::setOriginQuery, trip::pickOrigin, surface)
-    StopField("To", ui.destinationQuery, ui.destinationSuggestions, trip::setDestinationQuery, trip::pickDestination, surface)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(onClick = trip::findStops, enabled = ui.canFindStops) { Text("Find routes") }
-        if (ui.mode == VehicleMode.BUS) {
-            TextButton(onClick = { onArm(if (arming == Pin.A) null else Pin.A) }) { Text(if (ui.pinA == null) "Pin A" else "Move A") }
-            TextButton(onClick = { onArm(if (arming == Pin.B) null else Pin.B) }) { Text(if (ui.pinB == null) "Pin B" else "Move B") }
-        }
-        TextButton(onClick = trip::clear) { Text("Clear") }
-    }
-    if (ui.mode == VehicleMode.BUS && (ui.pinA != null || ui.pinB != null || arming != null)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = trip::findPins, enabled = ui.canFindPins) { Text("Find routes between pins") }
-            arming?.let { Text("Tap the map to place pin ${it.label}", style = MaterialTheme.typography.labelMedium) }
-        }
-    }
-    ui.status?.let {
-        Text(it, style = MaterialTheme.typography.labelMedium, modifier = surface.padding(8.dp))
-    }
-    ui.outcome?.let { out ->
-        if (out.routes.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                LazyColumn(Modifier.heightIn(max = 180.dp).padding(8.dp)) {
-                    itemsIndexed(out.routes, key = { _, r -> r.code }) { i, r ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-                            Box(Modifier.size(14.dp).background(Color(android.graphics.Color.parseColor(OverlayColors.colorFor(r, i, out.mode))), MaterialTheme.shapes.extraSmall))
-                            Text("  ${r.shortName}: ${r.longName}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            // A ticket is only offered when both searched stops can be placed on this route.
-                            val pair = out.legPairs[r.code]?.let { StopResolver.pairOnRoute(r, it, index) }
-                            if (out.mode == VehicleMode.BUS && pair != null) {
-                                TextButton(onClick = { booking.openTicket(r, pair.first, pair.second) }) { Text("Book") }
-                            }
-                        }
-                    }
+private fun TabButton(text: String, selected: Boolean, modifier: Modifier, badge: Int?, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    val color = if (selected) MaterialTheme.colorScheme.primary else t.muted
+    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, color = color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            if (badge != null) {
+                Box(Modifier.padding(start = 6.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.dp)) {
+                    Text("$badge", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp)
                 }
             }
         }
-        if (out.journeys.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(8.dp)) {
-                    out.journeys.take(5).forEach { j ->
-                        val fare = if (j.totalMinFare == j.totalMaxFare) "₹${j.totalMinFare?.toInt()}" else "₹${j.totalMinFare?.toInt()}–${j.totalMaxFare?.toInt()}"
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${j.modes.joinToString(" → ")} · ${j.duration / 60} min · $fare", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { booking.openJourney(j.journeyId) }) { Text("Book") }
-                        }
-                    }
-                }
+        Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+    }
+}
+
+@Composable
+private fun TrackCard(ui: TrackUi, track: TrackViewModel, booking: BookingViewModel) {
+    Section("Track a bus") {
+        Field(
+            label = "Bus number or route code",
+            value = ui.query,
+            onChange = track::setQuery,
+            placeholder = if (ui.masterReady) "e.g. 19, 7H or 515" else "Loading bus routes…",
+            keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+            actions = KeyboardActions(onSearch = { track.pickNumber(ui.query) }),
+        )
+        Suggestions(ui.suggestions, onPick = { track.pickNumber(ui.suggestions[it]) })
+        PrimaryButton("Track bus", { track.pickNumber(ui.query) }, Modifier.fillMaxWidth(), enabled = ui.masterReady && ui.query.isNotBlank())
+        if (ui.variants.size > 1) {
+            Select(
+                "Direction",
+                ui.selectedCode.orEmpty(),
+                ui.variants.map { it.code to it.longName },
+                onPick = track::selectVariant,
+            )
+        }
+        ui.status?.let { Hint(it) }
+        ui.route?.let { route ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                PlainButton("Buy ticket", { booking.openTicket(route) }, Modifier.weight(1f))
+                PlainButton("Clear route", track::clear, Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun StopField(
-    label: String,
-    query: String,
-    suggestions: List<StopMasterEntry>,
-    onQuery: (String) -> Unit,
-    onPick: (StopMasterEntry) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(value = query, onValueChange = onQuery, label = { Text(label) }, singleLine = true, modifier = modifier)
-    if (suggestions.isNotEmpty()) {
-        Card(Modifier.fillMaxWidth()) {
-            LazyColumn(Modifier.heightIn(max = 220.dp)) {
-                items(suggestions, key = { it.cd }) { stop ->
-                    Text(stop.label, Modifier.fillMaxWidth().clickable { onPick(stop) }.padding(12.dp))
+private fun StopsCard(ui: TripUi, trip: TripViewModel) {
+    Section("Find routes between two stops") {
+        Select(
+            "Travel by",
+            ui.mode.api,
+            listOf(VehicleMode.BUS, VehicleMode.METRO, VehicleMode.SUBWAY).map { it.api to if (it == VehicleMode.SUBWAY) "Train (MRTS & suburban)" else it.api.lowercase().replaceFirstChar(Char::uppercase) },
+            onPick = { k -> VehicleMode.entries.firstOrNull { it.api == k }?.let(trip::setMode) },
+        )
+        Field("From", ui.originQuery, trip::setOriginQuery, placeholder = "Type a stop name")
+        Suggestions(ui.originSuggestions.map { it.label }, onPick = { trip.pickOrigin(ui.originSuggestions[it]) })
+        Field("To", ui.destinationQuery, trip::setDestinationQuery, placeholder = "Type a stop name")
+        Suggestions(ui.destinationSuggestions.map { it.label }, onPick = { trip.pickDestination(ui.destinationSuggestions[it]) })
+        Hint("Tip: you can also tap stops on the map (first tap is From, second is To).")
+        PrimaryButton("Find routes", trip::findStops, Modifier.fillMaxWidth(), enabled = ui.canFindStops)
+    }
+}
+
+@Composable
+private fun PinsCard(ui: TripUi, trip: TripViewModel, arming: Pin?, onArm: (Pin?) -> Unit) {
+    Section("Find buses between two map points") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            PlainButton(if (arming == Pin.A) "Tap map…" else "Start (A)", { onArm(if (arming == Pin.A) null else Pin.A) }, Modifier.weight(1f))
+            PlainButton(if (arming == Pin.B) "Tap map…" else "End (B)", { onArm(if (arming == Pin.B) null else Pin.B) }, Modifier.weight(1f))
+            PlainButton("Clear", { onArm(null); trip.clear() }, Modifier.weight(1f))
+        }
+        Hint("Press a button, then tap the map. Drag a pin to adjust it.")
+        PrimaryButton("Find buses", trip::findPins, Modifier.fillMaxWidth(), enabled = ui.canFindPins)
+    }
+}
+
+@Composable
+private fun ResultsCard(ui: TripUi, index: StopIndex?, booking: BookingViewModel) {
+    val out = ui.outcome
+    if (out == null && ui.status == null) return
+    Section("Results") {
+        out?.let {
+            it.routes.forEachIndexed { i, r ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Swatch(Color(android.graphics.Color.parseColor(OverlayColors.colorFor(r, i, it.mode))))
+                    Text("${r.shortName}: ${r.longName}", Modifier.weight(1f), fontSize = 13.sp)
+                    // A ticket is only offered when both searched stops can be placed on this route.
+                    val pair = it.legPairs[r.code]?.let { p -> StopResolver.pairOnRoute(r, p, index) }
+                    if (it.mode == VehicleMode.BUS && pair != null) SmallButton("Book", { booking.openTicket(r, pair.first, pair.second) })
+                }
+            }
+            it.journeys.take(5).forEach { j ->
+                val fare = if (j.totalMinFare == j.totalMaxFare) "₹${j.totalMinFare?.toInt()}" else "₹${j.totalMinFare?.toInt()}–${j.totalMaxFare?.toInt()}"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${j.modes.joinToString(" → ")} · ${j.duration / 60} min · $fare", Modifier.weight(1f), fontSize = 13.sp)
+                    SmallButton("Book", { booking.openJourney(j.journeyId) })
                 }
             }
         }
+        ui.status?.let { Hint(it) }
     }
 }
