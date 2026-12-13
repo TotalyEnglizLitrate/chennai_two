@@ -1,5 +1,8 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
+import type { StyleSpecification } from "maplibre-gl";
 import type { LatLon, RouteStop, StopMasterEntry, VehicleMode } from "@chennai-one/sdk";
 
 // Common shape for both vehicle sources (nearbyDrivers, routeServiceability).
@@ -12,15 +15,159 @@ export interface DisplayVehicle {
   tier?: string | null;
 }
 
-export function createMap(elementId: string, center: { lat: number; lon: number }): L.Map {
+// Dark basemap = the light "positron" style (same fonts, label sizes, which places/roads show) with only the
+// colours swapped, so it is as legible as the light map. Geometry colours are set per layer id; every text
+// layer gets light text on a dark halo.
+const DARK_COLOURS: Record<string, Record<string, string>> = {
+  background: { "background-color": "#16171f" },
+  park: { "fill-color": "#1c2824" },
+  landcover_wood: { "fill-color": "#1c2824" },
+  water: { "fill-color": "#1b2c42" },
+  waterway: { "line-color": "#1b2c42" },
+  landuse_residential: { "fill-color": "#1a1b25" },
+  building: { "fill-color": "#1f2030", "fill-outline-color": "#292b3e" },
+  tunnel_motorway_casing: { "line-color": "#12131a" },
+  tunnel_motorway_inner: { "line-color": "#1f212e" },
+  "aeroway-taxiway": { "line-color": "#1f212e" },
+  "aeroway-runway-casing": { "line-color": "#1f212e" },
+  "aeroway-area": { "fill-color": "#232536" },
+  "aeroway-runway": { "line-color": "#343750" },
+  road_area_pier: { "fill-color": "#16171f" },
+  road_pier: { "line-color": "#16171f" },
+  highway_path: { "line-color": "#1d1f2b" },
+  highway_minor: { "line-color": "#1f212e" },
+  highway_major_casing: { "line-color": "#121319" },
+  highway_major_inner: { "line-color": "#2d3044" },
+  highway_major_subtle: { "line-color": "#22243a" },
+  highway_motorway_casing: { "line-color": "#121319" },
+  highway_motorway_inner: { "line-color": "#363a52" },
+  highway_motorway_subtle: { "line-color": "#22243a" },
+  highway_motorway_bridge_casing: { "line-color": "#121319" },
+  highway_motorway_bridge_inner: { "line-color": "#363a52" },
+  railway_transit: { "line-color": "#262839" },
+  railway_transit_dashline: { "line-color": "#16171f" },
+  railway_service: { "line-color": "#262839" },
+  railway_service_dashline: { "line-color": "#16171f" },
+  railway: { "line-color": "#262839" },
+  railway_dashline: { "line-color": "#16171f" },
+  boundary_3: { "line-color": "#3a3d57" },
+  boundary_2: { "line-color": "#3a3d57" },
+  boundary_disputed: { "line-color": "#3a3d57" },
+};
+
+const DARK_TEXT = "#f2f5ff";
+const DARK_TEXT_SOFT = "#bcc4e6"; // the light style's grey (minor/path/waterway) labels
+const DARK_WATER_TEXT = "#8fb4ff";
+const DARK_HALO = "rgba(15,16,22,0.9)";
+
+// Major roads read heavy in dark; thin them a tad. Zoom-driven widths are ["interpolate", type, ["zoom"], z, w, ...],
+// and a zoom expression has to stay at the top level, so scale each stop's width rather than wrapping it.
+const DARK_MAJOR_ROAD_WIDTH = 0.8;
+const isMajorRoad = (id: string) => /^(highway_major|highway_motorway|tunnel_motorway)/.test(id);
+function scaleWidth(width: unknown, k: number): unknown {
+  if (typeof width === "number") return width * k;
+  if (Array.isArray(width) && width[0] === "interpolate") {
+    return width.map((v, i) => (i >= 4 && i % 2 === 0 && typeof v === "number" ? v * k : v));
+  }
+  return width;
+}
+
+function recolourDark(style: StyleSpecification): StyleSpecification {
+  for (const layer of style.layers) {
+    const paint = (layer.paint ??= {}) as Record<string, unknown>;
+    Object.assign(paint, DARK_COLOURS[layer.id]);
+    if (layer.type === "line" && isMajorRoad(layer.id) && paint["line-width"] !== undefined) {
+      paint["line-width"] = scaleWidth(paint["line-width"], DARK_MAJOR_ROAD_WIDTH);
+    }
+    if (layer.type === "symbol" && typeof paint["text-color"] === "string") {
+      paint["text-color"] = layer.id.startsWith("water")
+        ? DARK_WATER_TEXT
+        : /^(highway-name-path|highway-name-minor|highway-name-major|waterway_line_label|airport)$/.test(layer.id)
+          ? DARK_TEXT_SOFT
+          : DARK_TEXT;
+      paint["text-halo-color"] = DARK_HALO;
+    }
+  }
+  return style;
+}
+
+export function createMap(
+  elementId: string,
+  center: { lat: number; lon: number },
+  themeButton: HTMLButtonElement,
+): L.Map {
   // fadeAnimation off: no per-tile opacity transitions (costly in phone WebViews).
   const map = L.map(elementId, { fadeAnimation: false }).setView([center.lat, center.lon], 14);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: "&copy; OpenStreetMap contributors",
-    maxZoom: 19,
-    updateWhenZooming: false, // don't fetch tiles for the in-between zoom levels of a pinch
-    keepBuffer: 3,
-  }).addTo(map);
+  // OpenFreeMap vector tiles (no key, no rate limit): roads, area names and soft land-use blocks without
+  // raster terrain detail. "positron" is the clean light style. Its "dark" style is near-black on black,
+  // so we recolour the light style instead (see recolourDark). Follows the site theme toggle unless pinned below.
+  const STYLES = "https://tiles.openfreemap.org/styles";
+  const styleFor = async (theme: string | undefined): Promise<string | StyleSpecification> => {
+    if (theme !== "dark") return `${STYLES}/positron`;
+    try {
+      return recolourDark(await (await fetch(`${STYLES}/positron`)).json());
+    } catch {
+      return `${STYLES}/positron`;
+    }
+  };
+  const base = maplibreGL({ style: `${STYLES}/positron` }).addTo(map);
+
+  // The map's theme can follow the site's toggle ("site") or be pinned light/dark independently of it.
+  type MapTheme = "site" | "light" | "dark";
+  const MAP_THEME_KEY = "chennai-two-map-theme";
+  let pref: MapTheme = "site";
+  try {
+    const saved = localStorage.getItem(MAP_THEME_KEY);
+    if (saved === "light" || saved === "dark") pref = saved;
+  } catch {
+    // storage unavailable: stay on "site"
+  }
+  const effectiveTheme = () => (pref === "site" ? document.documentElement.dataset.theme : pref);
+  let applied: string | undefined = "light"; // the stock style above is the light one
+  let applySeq = 0;
+  const applyTheme = async () => {
+    const theme = effectiveTheme() === "dark" ? "dark" : "light";
+    if (theme === applied) return;
+    const seq = ++applySeq;
+    const style = await styleFor(theme);
+    if (seq !== applySeq) return; // a newer choice superseded this one while the style loaded
+    applied = theme;
+    base.getMaplibreMap().setStyle(style);
+  };
+  void applyTheme();
+
+  // One header button cycles site -> light -> dark; its glyph shows the current pick.
+  const THEME_CYCLE: { value: MapTheme; glyph: string; label: string }[] = [
+    { value: "site", glyph: "◐", label: "Map follows the site theme" },
+    { value: "light", glyph: "☀", label: "Map pinned light" },
+    { value: "dark", glyph: "☾", label: "Map pinned dark" },
+  ];
+  const paintThemeButton = () => {
+    const cur = THEME_CYCLE.find((o) => o.value === pref)!;
+    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(cur) + 1) % THEME_CYCLE.length];
+    themeButton.textContent = `▦${cur.glyph}`;
+    themeButton.title = `${cur.label}. Click for: ${next.label.toLowerCase()}`;
+    themeButton.setAttribute("aria-label", `${cur.label}. Switch to: ${next.label.toLowerCase()}`);
+  };
+  themeButton.addEventListener("click", () => {
+    pref = THEME_CYCLE[(THEME_CYCLE.findIndex((o) => o.value === pref) + 1) % THEME_CYCLE.length].value;
+    try {
+      if (pref === "site") localStorage.removeItem(MAP_THEME_KEY);
+      else localStorage.setItem(MAP_THEME_KEY, pref);
+    } catch {
+      // not persisted
+    }
+    paintThemeButton();
+    void applyTheme();
+  });
+  paintThemeButton();
+  map.attributionControl.addAttribution(
+    '&copy; <a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  );
+  new MutationObserver(() => void applyTheme()).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
   // The phone bottom sheet covers the bottom-right; keep the required attribution visible.
   if (window.matchMedia("(max-width: 760px)").matches) map.attributionControl.setPosition("topright");
   return map;

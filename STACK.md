@@ -1,6 +1,6 @@
 # Stack and findings
 
-Vite + TypeScript, no UI framework. The map is Leaflet on OpenStreetMap tiles
+Vite + TypeScript, no UI framework. The map is Leaflet with OpenFreeMap vector tiles (MapLibre GL via maplibre-gl-leaflet; OpenStreetMap data)
 (no API key). `LiveBusLayer` keeps one marker per vehicle and moves it on each
 poll instead of recreating markers. `sdk/` is the typed client, `web/` the UI.
 

@@ -412,7 +412,7 @@ let pollHandle: ReturnType<typeof setTimeout> | undefined;
 
 async function startMap() {
   const center = { lat: 13.0827, lon: 80.2707 }; // Chennai; replace with real geolocation
-  const map = createMap("map", center);
+  const map = createMap("map", center, document.getElementById("map-theme-toggle") as HTMLButtonElement);
   const liveBuses = new LiveBusLayer(map);
   const stops = new StopLayer(map);
   const routeOverlay = new RouteOverlayLayer(map);

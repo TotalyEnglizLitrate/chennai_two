@@ -15,7 +15,7 @@
     name = "chennai-two-web-npm-deps";
     src = ../web;
     # same, for web/package-lock.json
-    hash = "sha256-v8hURSxIIZKXYGnqwqL46n9sqf4oFbyS6UeDYBC294E=";
+    hash = "sha256-yk2w9QRWZetY2XVCKjK55d/WwbpfYh2Uq704o657peQ=";
   };
 in
   stdenv.mkDerivation {
