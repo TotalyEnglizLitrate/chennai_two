@@ -6,7 +6,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,7 +72,7 @@ private fun OfflineStatusLine(status: OfflineStatus, onDownload: () -> Unit) {
 }
 
 @Composable
-fun MapScreen(vm: MapViewModel) {
+fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val index by vm.index.collectAsState()
@@ -76,6 +82,8 @@ fun MapScreen(vm: MapViewModel) {
     val query by vm.query.collectAsState()
     val results by vm.results.collectAsState()
     val offline by vm.offlineStatus.collectAsState()
+    val tui by track.ui.collectAsState()
+    var searchBus by remember { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val dark = theme.isDark(systemDark)
 
@@ -105,7 +113,7 @@ fun MapScreen(vm: MapViewModel) {
         val idx = index ?: return@LaunchedEffect
         mapView.getMapAsync { map ->
             map.cameraPosition = CameraPosition.Builder().target(CHENNAI).zoom(11.0).build()
-            controller = StopsMapController(map, idx, onStopTapped = vm::select)
+            controller = StopsMapController(map, idx, onStopTapped = vm::select, onVehicleTapped = track::onVehicleTapped)
         }
     }
 
@@ -118,28 +126,86 @@ fun MapScreen(vm: MapViewModel) {
     }
     LaunchedEffect(controller, modes) { controller?.setModes(modes) }
 
+    // Bus tracking: the route master loads once, the route and buses follow the view model,
+    // and polling runs only while the screen is visible (one routeServiceability call per 5 s).
+    LaunchedEffect(Unit) { track.start() }
+    LaunchedEffect(controller, tui.route) { controller?.showRoute(tui.route) }
+    LaunchedEffect(controller, tui.vehicles) { controller?.showVehicles(tui.vehicles) }
+    LaunchedEffect(tui.selectedCode) {
+        val code = tui.selectedCode ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { track.live(code).collect(track::onLive) }
+    }
+
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         Column(Modifier.safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = vm::setQuery,
-                placeholder = { Text("Search stops") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
-            )
-            if (results.isNotEmpty()) {
-                Card(Modifier.fillMaxWidth()) {
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(results, key = { it.cd }) { stop ->
-                            Text(
-                                stop.label,
-                                modifier = Modifier.fillMaxWidth().clickable { vm.pick(stop); controller?.flyTo(stop) }.padding(12.dp),
-                            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !searchBus, onClick = { searchBus = false }, label = { Text("Stops") })
+                FilterChip(selected = searchBus, onClick = { searchBus = true }, label = { Text("Bus number") })
+            }
+            if (!searchBus) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = vm::setQuery,
+                    placeholder = { Text("Search stops") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
+                )
+                if (results.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth()) {
+                        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                            items(results, key = { it.cd }) { stop ->
+                                Text(
+                                    stop.label,
+                                    modifier = Modifier.fillMaxWidth().clickable { vm.pick(stop); controller?.flyTo(stop) }.padding(12.dp),
+                                )
+                            }
                         }
                     }
                 }
+            } else {
+                OutlinedTextField(
+                    value = tui.query,
+                    onValueChange = track::setQuery,
+                    placeholder = { Text(if (tui.masterReady) "Bus number, e.g. 29C" else "Loading bus routes…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { track.pickNumber(tui.query) }),
+                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
+                )
+                if (tui.suggestions.isNotEmpty()) {
+                    Card(Modifier.fillMaxWidth()) {
+                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                            items(tui.suggestions, key = { it }) { number ->
+                                Text(number, Modifier.fillMaxWidth().clickable { track.pickNumber(number) }.padding(12.dp))
+                            }
+                        }
+                    }
+                }
+                if (tui.variants.size > 1) {
+                    var open by remember { mutableStateOf(false) }
+                    val current = tui.variants.firstOrNull { it.code == tui.selectedCode }
+                    Box {
+                        TextButton(
+                            onClick = { open = true },
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
+                        ) { Text("Direction / branch: ${current?.longName ?: "pick one"}") }
+                        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                            tui.variants.forEach { v ->
+                                DropdownMenuItem(text = { Text(v.longName) }, onClick = { open = false; track.selectVariant(v.code) })
+                            }
+                        }
+                    }
+                }
+                tui.status?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                if (tui.route != null) TextButton(onClick = track::clear) { Text("Clear route") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->

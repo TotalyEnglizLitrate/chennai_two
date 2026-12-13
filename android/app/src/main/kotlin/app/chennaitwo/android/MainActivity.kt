@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.chennaitwo.android.map.MapScreen
 import app.chennaitwo.android.map.MapViewModel
+import app.chennaitwo.android.map.TrackViewModel
 import app.chennaitwo.android.ui.LoginScreen
 import app.chennaitwo.android.ui.LoginViewModel
 import app.chennaitwo.data.AuthState
@@ -51,5 +52,8 @@ private fun MapHome(app: ChennaiTwoApp) {
     val vm: MapViewModel = viewModel(
         factory = MapViewModel.factory(app.mapSettings, app.basemapStyles, app.offlineMap, app::loadStops),
     )
-    MapScreen(vm)
+    val track: TrackViewModel = viewModel(
+        factory = TrackViewModel.factory(app.client, app.routeMaster) { app.auth.onInvalidToken() },
+    )
+    MapScreen(vm, track)
 }
