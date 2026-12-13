@@ -104,6 +104,7 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
         // The observer replays events up to the current state, so a late-created view still starts.
         onDispose {
             lifecycle.removeObserver(observer)
+            controller?.stop()
             mapView.onPause(); mapView.onStop(); mapView.onDestroy()
         }
     }

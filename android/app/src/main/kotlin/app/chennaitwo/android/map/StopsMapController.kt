@@ -1,14 +1,20 @@
 package app.chennaitwo.android.map
 
 import android.graphics.PointF
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.SystemClock
+import android.view.animation.LinearInterpolator
 import app.chennaitwo.api.LiveRouteVehicle
 import app.chennaitwo.api.RouteDetails
 import app.chennaitwo.api.StopMasterEntry
+import app.chennaitwo.data.LiveBuses
 import app.chennaitwo.data.StopIndex
+import app.chennaitwo.data.VehicleAnimator
+import app.chennaitwo.data.VehiclePose
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -72,7 +78,10 @@ class StopsMapController(
     private val onVehicleTapped: (String) -> Unit = {},
 ) {
     private var route: RouteDetails? = null
-    private var vehicles: List<LiveRouteVehicle> = emptyList()
+    private val animator = VehicleAnimator()
+    private var glide: ValueAnimator? = null
+    private var lastPoses: List<VehiclePose> = emptyList()
+    private var lastFrameMs = 0L
     private var stopsVisible = true
 
     private var modes: Set<String> = setOf("BUS", "METRO", "SUBWAY")
@@ -109,9 +118,35 @@ class StopsMapController(
         }
     }
 
+    /** Buses glide from where they are drawn to each new fix over the poll interval, instead of jumping. */
     fun showVehicles(vehicles: List<LiveRouteVehicle>) {
-        this.vehicles = vehicles
-        map.getStyle { applyVehicles(it) }
+        glide?.cancel()
+        val poses = vehicles.mapNotNull { v -> v.position?.let { VehiclePose(v.number, it.lat, it.lon, v.bearing) } }
+        animator.setTargets(poses)
+        if (poses.isEmpty()) {
+            lastPoses = emptyList()
+            map.getStyle { applyVehicles(it) }
+            return
+        }
+        glide = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = GLIDE_MS
+            interpolator = LinearInterpolator()
+            addUpdateListener { a ->
+                val now = SystemClock.uptimeMillis()
+                // ~30 fps is plenty for a bus moving a few metres a second; the last frame always draws.
+                if (now - lastFrameMs >= FRAME_MS || a.animatedFraction >= 1f) {
+                    lastFrameMs = now
+                    lastPoses = animator.poseAt(a.animatedFraction.toDouble())
+                    map.getStyle { applyVehicles(it) }
+                }
+            }
+            start()
+        }
+    }
+
+    /** Stops the glide; call when the map view goes away. */
+    fun stop() {
+        glide?.cancel()
     }
 
     fun flyTo(stop: StopMasterEntry, zoom: Double = 16.0) {
@@ -177,9 +212,7 @@ class StopsMapController(
 
     private fun applyVehicles(style: Style) {
         style.getSourceAs<GeoJsonSource>(LIVE_SRC)?.setGeoJson(
-            pointCollection(vehicles.mapNotNull { v ->
-                v.position?.let { Triple(it.lat, it.lon, mapOf("n" to JsonPrimitive(v.number), "bearing" to JsonPrimitive(v.bearing))) }
-            }),
+            pointCollection(lastPoses.map { Triple(it.lat, it.lon, mapOf("n" to JsonPrimitive(it.number), "bearing" to JsonPrimitive(it.bearing))) }),
         )
     }
 
@@ -288,6 +321,8 @@ class StopsMapController(
     }
 
     private companion object {
+        const val GLIDE_MS = LiveBuses.INTERVAL_MS - 500
+        const val FRAME_MS = 33L
         const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
         const val ARROW = "bus-arrow"
         const val ROUTE_LINE_SRC = "route-line-src"
