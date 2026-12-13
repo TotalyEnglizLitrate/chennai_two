@@ -55,16 +55,25 @@ class LoginViewModel(private val auth: AuthRepository, private val nowMs: () -> 
         if (s.busy || s.cooldownSeconds > 0 || s.phone.length != 10) return
         _ui.update { it.copy(busy = true, message = null) }
         viewModelScope.launch {
-            val msg = when (val r = auth.requestOtp(s.phone)) {
+            val msg = try {
+                sendOutcomeMessage(auth.requestOtp(s.phone))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not an API answer (offline, TLS, a bug): show it rather than crash. Never retried automatically.
+                "Couldn't send the code: ${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}"
+            }
+            _ui.update { it.copy(busy = false, message = msg) }
+        }
+    }
+
+    private suspend fun sendOutcomeMessage(outcome: OtpRequestOutcome): String? = when (val r = outcome) {
                 is OtpRequestOutcome.Sent -> null
                 OtpRequestOutcome.AlreadyPending -> "A code was already sent to this number. Enter it below."
                 is OtpRequestOutcome.Blocked -> "Too many attempts. Try again in ${minutes(r.untilMs)}."
                 is OtpRequestOutcome.Failed ->
                     if (r.error.isRateLimited) "Too many attempts. Try again in ${minutes(auth.blockedUntilMs() ?: nowMs())}."
                     else "Couldn't send the code: ${r.error.message}"
-            }
-            _ui.update { it.copy(busy = false, message = msg) }
-        }
     }
 
     fun verify() {
@@ -77,6 +86,10 @@ class LoginViewModel(private val auth: AuthRepository, private val nowMs: () -> 
                 null
             } catch (e: ApiException) {
                 "That code didn't work: ${e.message}"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't verify the code: ${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}"
             }
             _ui.update { it.copy(busy = false, message = msg) }
         }
