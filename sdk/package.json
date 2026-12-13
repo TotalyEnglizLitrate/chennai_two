@@ -1,6 +1,6 @@
 {
   "name": "@chennai-one/sdk",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Typed client for the reverse-engineered Chennai One (CUMTA) mobile API. See ../openapi.json for the full spec this is generated against by hand.",
   "type": "module",
