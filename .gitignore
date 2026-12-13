@@ -8,3 +8,9 @@ web/.env
 android/.gradle/
 android/**/build/
 android/local.properties
+
+# Release signing: never commit the key or its passwords
+android/release.keystore
+android/keystore.properties
+*.keystore
+*.jks

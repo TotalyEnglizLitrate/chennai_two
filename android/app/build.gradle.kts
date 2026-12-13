@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
@@ -30,8 +31,25 @@ android {
         applicationId = "app.chennaitwo.android"
         minSdk = 23
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes the release tag's version; local builds stay 0.1.0.
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
+    }
+
+    // The release key comes from android/keystore.properties (git-ignored) or, in CI, from RELEASE_* env vars.
+    // With neither, release builds fall back to the debug key so local sideload builds still work.
+    val keystoreProps = Properties().apply {
+        rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    fun releaseProp(name: String, env: String): String? = keystoreProps.getProperty(name) ?: System.getenv(env)
+    val releaseStore = releaseProp("storeFile", "RELEASE_KEYSTORE_FILE")?.let { rootProject.file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseStore != null) create("release") {
+            storeFile = releaseStore
+            storePassword = releaseProp("storePassword", "RELEASE_KEYSTORE_PASSWORD")
+            keyAlias = releaseProp("keyAlias", "RELEASE_KEY_ALIAS")
+            keyPassword = releaseProp("keyPassword", "RELEASE_KEY_PASSWORD")
+        }
     }
 
     // One APK per CPU architecture: MapLibre's native library is most of the size, and a phone only needs its own.
@@ -47,8 +65,7 @@ android {
 
     buildTypes {
         release {
-            // Sideload builds are signed with the local debug key; a Play release would need its own keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
