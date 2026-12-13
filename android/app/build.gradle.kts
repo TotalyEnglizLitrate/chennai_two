@@ -36,6 +36,8 @@ android {
 
     buildTypes {
         release {
+            // Sideload builds are signed with the local debug key; a Play release would need its own keystore.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
