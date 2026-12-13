@@ -48,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -171,6 +173,9 @@ fun MapScreen(
     var arming by remember { mutableStateOf<Pin?>(null) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.PLAN) }
     var sheet by rememberSaveable { mutableStateOf(Sheet.HALF) }
+    val sheetScroll = rememberScrollState()
+    var stopsCardTop by remember { mutableStateOf(0) }
+    var scrollToStops by remember { mutableStateOf(0) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     if (showAbout) app.chennaitwo.android.ui.AboutDialog { showAbout = false }
     // The map follows its own theme button; "system" means the app's current light/dark.
@@ -218,6 +223,7 @@ fun MapScreen(
                 trip.fromMapStop(stop, asOrigin)
                 tab = HomeTab.PLAN
                 if (sheet == Sheet.PEEK) sheet = Sheet.HALF
+                scrollToStops++ // bring the From / To fields into view
             }, onVehicleTapped = track::onVehicleTapped).also { c ->
                 c.enablePinDragging(mapView)
                 c.onPinsChanged = { a, b ->
@@ -257,6 +263,13 @@ fun MapScreen(
         controller?.showRoutes(routes)
     }
     LaunchedEffect(controller, focus, tui.vehicles, tui.only) { controller?.showVehicles(if (focus == Focus.BUS) tui.shownVehicles else emptyList()) }
+    LaunchedEffect(controller, tripUi.origin, tripUi.destination) { controller?.setSelection(tripUi.origin, tripUi.destination) }
+    // Wait for the sheet to finish opening, then scroll the stop-to-stop search to the top.
+    LaunchedEffect(scrollToStops) {
+        if (scrollToStops == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(350)
+        sheetScroll.animateScrollTo(stopsCardTop)
+    }
     LaunchedEffect(controller, focus, tripUi.pinA, tripUi.pinB) {
         val onTrip = focus == Focus.TRIP
         controller?.setPins(
@@ -341,14 +354,14 @@ fun MapScreen(
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp).navigationBarsPadding().padding(bottom = 72.dp),
+                        Modifier.fillMaxSize().verticalScroll(sheetScroll).padding(start = 12.dp, end = 12.dp, top = 12.dp).navigationBarsPadding().padding(bottom = 72.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (tab == HomeTab.PLAN) {
                             if (searchActive) SearchBar(quitSearch)
                             OfflineLine(offline, vm::downloadOffline)
                             TrackCard(tui, track, booking)
-                            StopsCard(tripUi, trip)
+                            StopsCard(tripUi, trip, Modifier.onGloballyPositioned { stopsCardTop = (it.positionInParent().y + sheetScroll.value).roundToInt() })
                             PinsCard(tripUi, trip, arming) { pin ->
                                 arming = pin
                                 controller?.arm(pin)
@@ -448,8 +461,8 @@ private fun TrackCard(ui: TrackUi, track: TrackViewModel, booking: BookingViewMo
 }
 
 @Composable
-private fun StopsCard(ui: TripUi, trip: TripViewModel) {
-    Section("Find routes between two stops") {
+private fun StopsCard(ui: TripUi, trip: TripViewModel, modifier: Modifier = Modifier) {
+    Section("Find routes between two stops", modifier) {
         Select(
             "Travel by",
             ui.mode.api,

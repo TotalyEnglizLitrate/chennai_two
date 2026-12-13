@@ -53,9 +53,11 @@ import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.textAnchor
 import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textMaxWidth
 import org.maplibre.android.style.layers.PropertyFactory.textOffset
 import org.maplibre.android.style.layers.PropertyFactory.textOptional
 import org.maplibre.android.style.layers.PropertyFactory.visibility
@@ -73,6 +75,12 @@ data class OverlayRoute(val route: RouteDetails, val color: String)
 enum class Pin(val label: String, val colour: String) {
     A("A", "#2e7d32"),
     B("B", "#c62828"),
+}
+
+/** The From / To stops of a stop-to-stop search, ringed and labelled on the map like the website. */
+enum class StopRole(val label: String, val colour: String) {
+    ORIGIN("From", "#2e7d32"),
+    DESTINATION("To", "#c62828"),
 }
 
 /** Mode colours as on the web map: fill / outline picked to stay distinct on any tile colour. */
@@ -100,6 +108,7 @@ class StopsMapController(
 ) {
     private var routes: List<OverlayRoute> = emptyList()
     private val pins = EnumMap<Pin, LatLng>(Pin::class.java)
+    private val selected = EnumMap<StopRole, StopMasterEntry>(StopRole::class.java)
     private var armed: Pin? = null
     private var dragging: Pin? = null
     private val animator = VehicleAnimator()
@@ -162,6 +171,14 @@ class StopsMapController(
     fun setPins(a: LatLng?, b: LatLng?) {
         setPin(Pin.A, a)
         setPin(Pin.B, b)
+    }
+
+    /** Rings the From and To stops (null removes a ring). */
+    fun setSelection(origin: StopMasterEntry?, destination: StopMasterEntry?) {
+        selected.clear()
+        origin?.let { selected[StopRole.ORIGIN] = it }
+        destination?.let { selected[StopRole.DESTINATION] = it }
+        map.getStyle { applySelection(it) }
     }
 
     private fun setPin(pin: Pin, at: LatLng?) {
@@ -308,6 +325,14 @@ class StopsMapController(
         )
     }
 
+    private fun applySelection(style: Style) {
+        style.getSourceAs<GeoJsonSource>(SEL_SRC)?.setGeoJson(
+            pointCollection(selected.map { (role, stop) ->
+                Triple(stop.lt, stop.ln, mapOf("label" to JsonPrimitive("${role.label}: ${stop.nm}"), "colour" to JsonPrimitive(role.colour)))
+            }),
+        )
+    }
+
     private fun applyVehicles(style: Style) {
         style.getSourceAs<GeoJsonSource>(LIVE_SRC)?.setGeoJson(liveJson(lastPoses))
     }
@@ -426,6 +451,31 @@ class StopsMapController(
                 textAllowOverlap(true), textIgnorePlacement(true),
             ),
         )
+        // The From / To rings sit with the pins.
+        style.addSource(GeoJsonSource(SEL_SRC, EMPTY))
+        style.addLayer(
+            CircleLayer(SEL, SEL_SRC).withProperties(
+                circleColor(Expression.toColor(get("colour"))),
+                circleOpacity(0.25f),
+                circleStrokeColor(Expression.toColor(get("colour"))),
+                circleStrokeWidth(3f),
+                circleRadius(10f),
+            ),
+        )
+        style.addLayer(
+            SymbolLayer(SEL_LABELS, SEL_SRC).withProperties(
+                textField(get("label")),
+                textFont(arrayOf("Noto Sans Regular")),
+                textSize(12f),
+                textColor(Expression.color(android.graphics.Color.parseColor("#1a1b26"))),
+                textHaloColor(Expression.color(android.graphics.Color.WHITE)),
+                textHaloWidth(1.5f),
+                textAnchor(Property.TEXT_ANCHOR_BOTTOM),
+                textOffset(arrayOf(0f, -1.1f)),
+                textMaxWidth(14f),
+                textAllowOverlap(true), textIgnorePlacement(true),
+            ),
+        )
         style.addLayer(
             SymbolLayer(LIVE, LIVE_SRC).withProperties(
                 iconImage(ARROW),
@@ -445,6 +495,7 @@ class StopsMapController(
         )
         applyRoute(style)
         applyPins(style)
+        applySelection(style)
         applyVehicles(style)
         applyVisibility(style)
     }
@@ -459,6 +510,9 @@ class StopsMapController(
         const val ROUTE_LINE = "route-line"
         const val ROUTE_STOPS = "route-stops"
         const val LIVE = "live-buses"
+        const val SEL_SRC = "sel-src"
+        const val SEL = "sel"
+        const val SEL_LABELS = "sel-labels"
         const val PINS_SRC = "pins-src"
         const val PINS = "pins"
         const val PIN_LABELS = "pin-labels"
