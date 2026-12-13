@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.os.SystemClock
 import android.view.animation.LinearInterpolator
 import app.chennaitwo.api.LiveRouteVehicle
 import app.chennaitwo.api.RouteDetails
@@ -81,7 +80,6 @@ class StopsMapController(
     private val animator = VehicleAnimator()
     private var glide: ValueAnimator? = null
     private var lastPoses: List<VehiclePose> = emptyList()
-    private var lastFrameMs = 0L
     private var stopsVisible = true
 
     private var modes: Set<String> = setOf("BUS", "METRO", "SUBWAY")
@@ -131,14 +129,11 @@ class StopsMapController(
         glide = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = GLIDE_MS
             interpolator = LinearInterpolator()
+            // ValueAnimator ticks on the display's vsync, so this redraws at the screen's current
+            // refresh rate (60, 90, 120 Hz...) with the position taken from elapsed time.
             addUpdateListener { a ->
-                val now = SystemClock.uptimeMillis()
-                // ~30 fps is plenty for a bus moving a few metres a second; the last frame always draws.
-                if (now - lastFrameMs >= FRAME_MS || a.animatedFraction >= 1f) {
-                    lastFrameMs = now
-                    lastPoses = animator.poseAt(a.animatedFraction.toDouble())
-                    map.getStyle { applyVehicles(it) }
-                }
+                lastPoses = animator.poseAt(a.animatedFraction.toDouble())
+                map.getStyle { applyVehicles(it) }
             }
             start()
         }
@@ -211,9 +206,20 @@ class StopsMapController(
     }
 
     private fun applyVehicles(style: Style) {
-        style.getSourceAs<GeoJsonSource>(LIVE_SRC)?.setGeoJson(
-            pointCollection(lastPoses.map { Triple(it.lat, it.lon, mapOf("n" to JsonPrimitive(it.number), "bearing" to JsonPrimitive(it.bearing))) }),
-        )
+        style.getSourceAs<GeoJsonSource>(LIVE_SRC)?.setGeoJson(liveJson(lastPoses))
+    }
+
+    /** Built by hand: this runs every display frame while buses glide, so it avoids building JSON trees. */
+    private fun liveJson(poses: List<VehiclePose>): String {
+        val sb = StringBuilder(64 + poses.size * 96).append("""{"type":"FeatureCollection","features":[""")
+        poses.forEachIndexed { i, p ->
+            if (i > 0) sb.append(',')
+            sb.append("""{"type":"Feature","geometry":{"type":"Point","coordinates":[""").append(p.lon).append(',').append(p.lat)
+                .append("""]},"properties":{"n":"""")
+            p.number.forEach { c -> if (c == '"' || c == '\\') sb.append('\\'); sb.append(c) }
+            sb.append("""","bearing":""").append(p.bearing).append("}}")
+        }
+        return sb.append("]}").toString()
     }
 
     private fun applyVisibility(style: Style) {
@@ -322,7 +328,6 @@ class StopsMapController(
 
     private companion object {
         const val GLIDE_MS = LiveBuses.INTERVAL_MS - 500
-        const val FRAME_MS = 33L
         const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
         const val ARROW = "bus-arrow"
         const val ROUTE_LINE_SRC = "route-line-src"

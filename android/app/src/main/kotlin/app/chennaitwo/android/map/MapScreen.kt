@@ -1,6 +1,10 @@
 package app.chennaitwo.android.map
 
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.view.Display
 import androidx.compose.foundation.background
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,6 +54,13 @@ import org.maplibre.android.maps.Style
 
 private val CHENNAI = LatLng(13.0827, 80.2707)
 
+/** The highest refresh rate the display supports, never below 60. */
+private fun maxRefreshRate(context: Context): Int {
+    val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+    val fps = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: display?.refreshRate ?: 60f
+    return fps.roundToInt().coerceAtLeast(60)
+}
+
 private fun themeGlyph(t: MapTheme) = when (t) { MapTheme.SYSTEM -> "◐"; MapTheme.LIGHT -> "☀"; MapTheme.DARK -> "☾" }
 private fun themeLabel(t: MapTheme) = when (t) { MapTheme.SYSTEM -> "Map follows system"; MapTheme.LIGHT -> "Map pinned light"; MapTheme.DARK -> "Map pinned dark" }
 
@@ -87,7 +98,13 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
     val systemDark = isSystemInDarkTheme()
     val dark = theme.isDark(systemDark)
 
-    val mapView = remember { MapView(context).also { it.onCreate(null) } }
+    // MapLibre caps its own frame rate; lift the cap to the display's fastest mode so glides can run at 90/120 Hz.
+    val mapView = remember {
+        MapView(context).also {
+            it.onCreate(null)
+            it.setMaximumFps(maxRefreshRate(context))
+        }
+    }
     var controller by remember { mutableStateOf<StopsMapController?>(null) }
 
     DisposableEffect(lifecycle, mapView) {
