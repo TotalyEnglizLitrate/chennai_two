@@ -282,9 +282,15 @@ fun MapScreen(
         TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showAbout = true }, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+            // Which kinds of stop the map shows.
+            Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
+                    ModeToggle(label, m in modes) { vm.toggleMode(m) }
+                }
+            }
             if (focus == Focus.BUS) tui.selectedVehicle?.let { v ->
                 BusInfoCard(v, tui.only == v.number, index, onOnly = { track.setOnly(if (tui.only == v.number) null else v.number) }, onClose = track::closeBus,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp))
+                    modifier = Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 60.dp))
             }
 
             val target = when (sheet) { Sheet.PEEK -> 56.dp; Sheet.HALF -> maxHeight * 0.46f; Sheet.FULL -> maxHeight - 8.dp }
@@ -352,6 +358,23 @@ fun MapScreen(
                 }
             }
         }
+    }
+}
+
+/** A pill that shows or hides one kind of stop on the map. */
+@Composable
+private fun ModeToggle(label: String, on: Boolean, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier.heightIn(min = 36.dp).clip(shape)
+            .background(if (on) primary else t.surface)
+            .border(1.dp, if (on) primary else t.border, shape)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp),
+        Alignment.Center,
+    ) {
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) MaterialTheme.colorScheme.onPrimary else t.muted)
     }
 }
 
