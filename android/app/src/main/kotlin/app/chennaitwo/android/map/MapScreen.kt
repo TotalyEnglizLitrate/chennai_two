@@ -31,6 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -177,6 +182,20 @@ fun MapScreen(
     var stopsCardTop by remember { mutableStateOf(0) }
     var scrollToStops by remember { mutableStateOf(0) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    // Location is off until Locate is pressed, and off again whenever the app is restarted.
+    var locating by remember { mutableStateOf(false) }
+    var located by remember { mutableStateOf(false) } // a first fix has been shown (and the camera moved to it)
+    val toast = { msg: String -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
+    val startLocating = {
+        if (UserLocation.gpsEnabled(context)) { located = false; locating = true }
+        else toast("Turn on location in your device settings to find where you are.")
+    }
+    val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        if (granted[android.Manifest.permission.ACCESS_FINE_LOCATION] == true) startLocating()
+        else toast("Precise location is needed to show where you are. You can allow it in the app's permissions.")
+    }
     // The map follows its own theme button; "system" means the app's current light/dark.
     val dark = theme.isDark(appDark)
 
@@ -244,6 +263,18 @@ fun MapScreen(
     }
     LaunchedEffect(controller, modes) { controller?.setModes(modes) }
 
+    // GPS runs only while Locate is on and the screen is visible; the first fix centres the map, later ones just move the dot.
+    LaunchedEffect(controller, locating) {
+        val c = controller
+        if (c == null || !locating) { controller?.setUserLocation(null); return@LaunchedEffect }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            UserLocation.fixes(context).collect { fix ->
+                c.setUserLocation(fix)
+                if (!located) { located = true; c.flyTo(fix.lat, fix.lon, 16.0) }
+            }
+        }
+    }
+
     // Bus tracking: the route master loads once, the route and buses follow the view model,
     // and polling runs only while the screen is visible (one routeServiceability call per 5 s).
     LaunchedEffect(Unit) { track.start() }
@@ -306,6 +337,13 @@ fun MapScreen(
             Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
                     ModeToggle(label, m in modes) { vm.toggleMode(m) }
+                }
+            }
+            LocateButton(locating, located, Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                when {
+                    locating -> locating = false
+                    UserLocation.hasPrecise(context) -> startLocating()
+                    else -> askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
                 }
             }
             if (focus == Focus.BUS) tui.selectedVehicle?.let { v ->
@@ -394,6 +432,23 @@ private fun SearchBar(onQuit: () -> Unit) {
     ) {
         Text("Showing search results", Modifier.weight(1f), fontSize = 13.sp, color = t.inkSoft)
         PlainButton("Quit search", onQuit)
+    }
+}
+
+/** Round "find me" button: outlined when location is off, filled while it is on (hollow centre until the first fix). */
+@Composable
+private fun LocateButton(on: Boolean, fixed: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        modifier.size(44.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+            .background(if (on) primary else t.surface)
+            .border(1.dp, if (on) primary else t.border, CircleShape)
+            .semantics { contentDescription = if (on) "Stop showing my location" else "Show my location"; role = Role.Button }
+            .clickable(onClick = onClick),
+        Alignment.Center,
+    ) {
+        Text(if (on && !fixed) "◌" else "◎", fontSize = 22.sp, color = if (on) MaterialTheme.colorScheme.onPrimary else t.muted)
     }
 }
 

@@ -115,6 +115,7 @@ class StopsMapController(
     private var glide: ValueAnimator? = null
     private var lastPoses: List<VehiclePose> = emptyList()
     private var stopsVisible = true
+    private var userFix: UserFix? = null
 
     private var modes: Set<String> = setOf("BUS", "METRO", "SUBWAY")
     private val byCode = index.stops.associateBy { it.cd }
@@ -245,6 +246,12 @@ class StopsMapController(
         glide?.cancel()
     }
 
+    /** Shows the rider's position (a dot and an accuracy circle); null removes it. */
+    fun setUserLocation(fix: UserFix?) {
+        userFix = fix
+        map.getStyle { applyUser(it) }
+    }
+
     fun flyTo(lat: Double, lon: Double, zoom: Double = 15.0) {
         map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom).build()), 600)
     }
@@ -330,6 +337,23 @@ class StopsMapController(
             pointCollection(selected.map { (role, stop) ->
                 Triple(stop.lt, stop.ln, mapOf("label" to JsonPrimitive("${role.label}: ${stop.nm}"), "colour" to JsonPrimitive(role.colour)))
             }),
+        )
+    }
+
+    private fun applyUser(style: Style) {
+        val fix = userFix
+        style.getSourceAs<GeoJsonSource>(USER_SRC)?.setGeoJson(
+            if (fix == null) EMPTY else pointCollection(listOf(Triple(fix.lat, fix.lon, emptyMap()))),
+        )
+        if (fix?.accuracyM == null) {
+            style.getLayerAs<CircleLayer>(USER_ACCURACY)?.setProperties(circleRadius(0f))
+            return
+        }
+        // circle-radius is in pixels; one metre is 2^zoom / (156543 * cos(lat)) px, so a base-2 exponential in zoom is exact.
+        val pxAtZ0 = fix.accuracyM / (156543.03 * kotlin.math.cos(Math.toRadians(fix.lat)))
+        style.getLayerAs<CircleLayer>(USER_ACCURACY)?.setProperties(
+            circleRadius(Expression.interpolate(Expression.exponential(2), Expression.zoom(),
+                Expression.stop(0, pxAtZ0.toFloat()), Expression.stop(22, (pxAtZ0 * (1 shl 22)).toFloat()))),
         )
     }
 
@@ -498,6 +522,30 @@ class StopsMapController(
         applySelection(style)
         applyVehicles(style)
         applyVisibility(style)
+        installUser(style)
+    }
+
+    /** "You are here": a translucent accuracy disc under a blue dot, above everything else. */
+    private fun installUser(style: Style) {
+        style.addSource(GeoJsonSource(USER_SRC, EMPTY))
+        style.addLayer(
+            CircleLayer(USER_ACCURACY, USER_SRC).withProperties(
+                circleColor(Expression.color(android.graphics.Color.parseColor(USER_BLUE))),
+                circleOpacity(0.15f),
+                circleStrokeColor(Expression.color(android.graphics.Color.parseColor(USER_BLUE))),
+                circleStrokeWidth(1f),
+                circleRadius(0f),
+            ),
+        )
+        style.addLayer(
+            CircleLayer(USER_DOT, USER_SRC).withProperties(
+                circleColor(Expression.color(android.graphics.Color.parseColor(USER_BLUE))),
+                circleStrokeColor(Expression.color(android.graphics.Color.WHITE)),
+                circleStrokeWidth(3f),
+                circleRadius(8f),
+            ),
+        )
+        applyUser(style)
     }
 
     private companion object {
@@ -510,6 +558,10 @@ class StopsMapController(
         const val ROUTE_LINE = "route-line"
         const val ROUTE_STOPS = "route-stops"
         const val LIVE = "live-buses"
+        const val USER_SRC = "user-src"
+        const val USER_ACCURACY = "user-accuracy"
+        const val USER_DOT = "user-dot"
+        const val USER_BLUE = "#1a73e8"
         const val SEL_SRC = "sel-src"
         const val SEL = "sel"
         const val SEL_LABELS = "sel-labels"
