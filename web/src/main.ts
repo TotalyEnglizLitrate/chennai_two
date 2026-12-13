@@ -1,4 +1,4 @@
-import { ChennaiOneClient, ApiError, BUS_SERVICE_TIERS, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry } from "@chennai-one/sdk";
+import { ChennaiOneClient, ApiError, BUS_SERVICE_TIERS, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry, type VehicleMode } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -429,6 +429,7 @@ async function startMap() {
   const stopSelection = new StopSelectionLayer(map);
   const allStops = new AllStopsLayer(map, stopList, (stop) => selectStop(stop));
   allStops.setVisible(true);
+  allStops.addToggleControl();
 
   const routeCache = new Map<string, RouteDetails>();
 
@@ -501,13 +502,14 @@ async function startMap() {
     allCodes: string[],
     myGeneration: number,
     pairs?: Map<string, { from: string; to: string }>,
+    mode: VehicleMode = "BUS",
   ): Promise<string | null> {
     const codes = allCodes.slice(0, MAX_OVERLAY_ROUTES);
     const routes = await Promise.all(
       codes.map(async (code) => {
         let route = routeCache.get(code);
         if (!route) {
-          route = await client.frfsRoute(code);
+          route = await client.frfsRoute(code, "Chennai", mode);
           routeCache.set(code, route);
         }
         return route;
@@ -515,14 +517,16 @@ async function startMap() {
     );
     if (myGeneration !== currentGeneration) return null;
 
-    routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops })));
+    // Metro stops carry their line's colour (Blue, Green...): use it instead of the palette.
+    const lineColor = (r: RouteDetails) => (mode === "BUS" ? undefined : r.stops.find((st) => st.color)?.color ?? undefined);
+    routeOverlay.show(routes.map((r) => ({ code: r.code, shortName: r.shortName, stops: r.stops, color: lineColor(r) })));
     routeLegend.replaceChildren(
       ...routes.map((r, i) => {
         const item = document.createElement("div");
         item.className = "legend-item";
         const swatch = document.createElement("span");
         swatch.className = "legend-swatch";
-        swatch.style.background = ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
+        swatch.style.background = lineColor(r) ?? ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
         const label = document.createElement("span");
         label.textContent = `${r.shortName}: ${r.longName}`; // API strings: textContent only
         item.append(swatch, label);
@@ -550,7 +554,11 @@ async function startMap() {
         book.type = "button";
         book.className = "book-route";
         book.textContent = "Book";
-        if (fromStop && toStop && fromStop.sequenceNum >= toStop.sequenceNum) {
+        if (mode !== "BUS") {
+          // Ticketing (tiers, fare search) is only built and checked for buses.
+          book.disabled = true;
+          book.title = "Booking is only available for buses here";
+        } else if (fromStop && toStop && fromStop.sequenceNum >= toStop.sequenceNum) {
           book.disabled = true;
           book.title = "This route runs the other way between those stops";
         } else {
@@ -578,6 +586,7 @@ async function startMap() {
   let originStopCode: string | undefined;
   let destinationStopCode: string | undefined;
 
+  const modeSel = document.getElementById("stop-mode") as HTMLSelectElement;
   const originInput = document.getElementById("origin-stop") as HTMLInputElement;
   const destinationInput = document.getElementById("destination-stop") as HTMLInputElement;
   wireStopAutocomplete(
@@ -589,6 +598,7 @@ async function startMap() {
       stopSelection.set("origin", stop);
       updateSearchButtons();
     },
+    (stop) => stop.vt === modeSel.value,
   );
   wireStopAutocomplete(
     destinationInput,
@@ -599,6 +609,7 @@ async function startMap() {
       stopSelection.set("destination", stop);
       updateSearchButtons();
     },
+    (stop) => stop.vt === modeSel.value,
   );
 
   const routeLegend = document.getElementById("route-legend")!;
@@ -626,10 +637,23 @@ async function startMap() {
   });
   updateSearchButtons();
 
+  // A stop only makes sense in its own mode, so switching modes clears the picks.
+  modeSel.addEventListener("change", () => {
+    originStopCode = undefined;
+    destinationStopCode = undefined;
+    originInput.value = "";
+    destinationInput.value = "";
+    stopSelection.clear();
+    updateSearchButtons();
+  });
+
   // Map stop click: first = From, next = To, a third restarts. Ignored while a pin is armed.
   function selectStop(stop: StopMasterEntry) {
     if (pins.isArmed()) return;
-    if (!originStopCode || destinationStopCode) {
+    // A stop of another mode starts a new search in that mode.
+    const startsNew = !originStopCode || destinationStopCode || stop.vt !== modeSel.value;
+    if (startsNew) {
+      modeSel.value = stop.vt;
       originStopCode = stop.cd;
       destinationStopCode = undefined;
       originInput.value = stop.nm;
@@ -643,7 +667,7 @@ async function startMap() {
       destinationInput.value = stop.nm;
       stopSelection.set("destination", stop);
       updateSearchButtons();
-      statusEl.textContent = `To: ${stop.nm}. Press "Find buses".`;
+      statusEl.textContent = `To: ${stop.nm}. Press "Find routes".`;
     }
   }
 
@@ -664,6 +688,28 @@ async function startMap() {
       setSearchActive(true);
       hideTicketSection();
 
+      const mode = modeSel.value as VehicleMode;
+      if (mode !== "BUS") {
+        // Rail: the app's stop-pair routeServiceability call fails for it, so use its journey search (see SDK).
+        const from = stopByCode.get(originStopCode);
+        const to = stopByCode.get(destinationStopCode);
+        if (!from || !to) return;
+        statusEl.textContent = "Looking for trains...";
+        const rail = await client.railJourneysBetweenStops(
+          mode,
+          { code: from.cd, name: from.nm, lat: from.lt, lon: from.ln },
+          { code: to.cd, name: to.nm, lat: to.lt, lon: to.ln },
+        );
+        if (myGeneration !== currentGeneration) return;
+        renderJourneys(rail.journeys);
+        if (rail.routeCodes.length === 0) {
+          statusEl.textContent = "No direct route between those two stops. For a trip across modes, use the two map points below.";
+          return;
+        }
+        const summary = await showRouteCodes(rail.routeCodes, myGeneration, legPairs(rail.busLegs), mode);
+        if (summary) statusEl.textContent = summary;
+        return;
+      }
       statusEl.textContent = "Looking for buses...";
       const result = await client.routesBetweenStops(originStopCode, destinationStopCode);
       if (myGeneration !== currentGeneration) return;
@@ -671,7 +717,7 @@ async function startMap() {
       const direct = result.alternateRouteCodes ?? [];
       if (direct.length > 0) {
         const pair = { from: originStopCode, to: destinationStopCode };
-        const summary = await showRouteCodes(direct, myGeneration, new Map(direct.map((c) => [c, pair])));
+        const summary = await showRouteCodes(direct, myGeneration, new Map(direct.map((c) => [c, pair])), mode);
         if (summary) statusEl.textContent = `${summary} Live tracking isn't shown for point-to-point search yet — pick one bus number above to track it live.`;
         return;
       }

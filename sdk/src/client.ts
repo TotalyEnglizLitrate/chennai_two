@@ -1,4 +1,5 @@
 import type {
+  VehicleMode,
   AssetManifestResponse,
   AuthInfo,
   AuthRequest,
@@ -236,13 +237,70 @@ export class ChennaiOneClient {
     return { searchId: res.searchId, journeys: res.journeys ?? [], busLegs, routeCodes };
   }
 
+  /**
+   * Metro / suburban (MRTS) journeys between two stations, as the app does it: the stop-pair
+   * `routeServiceability` call fails for rail, so the app uses /multimodalSearch with
+   * `originStopCode` / `destinationStopCode` + `vehicleCategory` ("PTSearch"). Journeys are
+   * returned whole; `railLegs` / `routeCodes` pull out the rail legs for drawing routes.
+   */
+  async railJourneysBetweenStops(
+    mode: Exclude<VehicleMode, "BUS">,
+    from: { code: string; name: string; lat: number; lon: number },
+    to: { code: string; name: string; lat: number; lon: number },
+  ): Promise<PinSearchResult> {
+    const place = (s: typeof from) => ({
+      address: { title: s.name, area: s.name, door: s.name },
+      gps: { lat: s.lat, lon: s.lon },
+    });
+    const body = {
+      contents: {
+        origin: place(from),
+        destination: place(to),
+        originStopCode: from.code,
+        destinationStopCode: to.code,
+        firstMileRemoved: true,
+        recentLocationId: null,
+        startTime: new Date().toISOString(),
+        platformType: "MULTIMODAL",
+        vehicleCategory: mode,
+        currentLocation: { lat: from.lat, lon: from.lon },
+        routeCodeEditedManually: false,
+      },
+      fareProductType: "PTSearch",
+    };
+    const res: MultimodalSearchResponse = await this.request("POST", "/multimodalSearch", body);
+    const busLegs: PinSearchBusLeg[] = []; // rail legs, same shape
+    const routeCodes: string[] = [];
+    for (const journey of res.journeys ?? []) {
+      for (const leg of journey.journeyLegs) {
+        if (leg.journeyMode === "Walk" || leg.journeyMode === "Taxi" || leg.journeyMode === "Bus") continue;
+        for (const d of leg.routeDetails) {
+          if (!d.routeCode || !d.fromStationCode || !d.toStationCode) continue;
+          if (busLegs.some((b) => b.routeCode === d.routeCode && b.fromStationCode === d.fromStationCode && b.toStationCode === d.toStationCode)) continue;
+          if (!routeCodes.includes(d.routeCode)) routeCodes.push(d.routeCode);
+          busLegs.push({
+            journeyId: journey.journeyId,
+            routeCode: d.routeCode,
+            alternateRouteCodes: [], // rail trips each have their own code; the list would be dozens of identical shapes
+            shortName: d.alternateShortNames[0] ?? d.color ?? d.routeCode,
+            fromStationCode: d.fromStationCode,
+            toStationCode: d.toStationCode,
+            fromStationLatLong: d.fromStationLatLong,
+            toStationLatLong: d.toStationLatLong,
+          });
+        }
+      }
+    }
+    return { searchId: res.searchId, journeys: res.journeys ?? [], busLegs, routeCodes };
+  }
+
   /** Pointer to the static route-master snapshot on a CDN (versioned by sha256). See web/src/transitData.ts. */
   assetManifest(assetTypes: string[]): Promise<AssetManifestResponse> {
     return this.request("GET", `/assetManifest?assetTypes=${encodeURIComponent(JSON.stringify(assetTypes))}`);
   }
 
-  frfsRoute(routeCode: string, city = "Chennai"): Promise<RouteDetails> {
-    const qs = `?city=${encodeURIComponent(city)}&platformType=%22MULTIMODAL%22&vehicleType=%22BUS%22&`;
+  frfsRoute(routeCode: string, city = "Chennai", vehicleType: VehicleMode = "BUS"): Promise<RouteDetails> {
+    const qs = `?city=${encodeURIComponent(city)}&platformType=%22MULTIMODAL%22&vehicleType=%22${vehicleType}%22&`;
     return this.request("GET", `/frfs/route/${routeCode}/${qs}`);
   }
 

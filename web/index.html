@@ -78,7 +78,15 @@
         </section>
 
         <section class="card">
-          <h2>Find buses between two stops</h2>
+          <h2>Find routes between two stops</h2>
+          <label>
+            Travel by
+            <select id="stop-mode">
+              <option value="BUS">Bus</option>
+              <option value="METRO">Metro</option>
+              <option value="SUBWAY">Train (MRTS &amp; suburban)</option>
+            </select>
+          </label>
           <label>
             From
             <input id="origin-stop" type="text" placeholder="Type a stop name" autocomplete="off" />
@@ -90,7 +98,7 @@
             <div id="destination-suggestions" class="suggestions" hidden></div>
           </label>
           <p class="hint">Tip: you can also click stops on the map (first click is From, second is To).</p>
-          <button id="find-routes" class="primary" type="button">Find buses</button>
+          <button id="find-routes" class="primary" type="button">Find routes</button>
         </section>
 
         <section class="card">

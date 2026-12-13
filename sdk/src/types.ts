@@ -29,6 +29,9 @@ export interface RouteMasterEntry {
   vt: string; // vehicle type, e.g. "BUS"
 }
 
+/** Stop vehicle types in the route master. "SUBWAY" is suburban rail + MRTS. */
+export type VehicleMode = "BUS" | "METRO" | "SUBWAY";
+
 export interface StopMasterEntry {
   cd: string; // stop code
   nm: string; // stop name
@@ -479,6 +482,8 @@ export interface RouteStop {
   sequenceNum: number;
   distance: number | null;
   towards: string | null;
+  /** Line colour as hex ("#000092" for Metro Blue); seen on metro stops, may be null elsewhere. */
+  color?: string | null;
 }
 
 export interface RouteDetails {

@@ -1,6 +1,6 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { LatLon, RouteStop, StopMasterEntry } from "@chennai-one/sdk";
+import type { LatLon, RouteStop, StopMasterEntry, VehicleMode } from "@chennai-one/sdk";
 
 // Common shape for both vehicle sources (nearbyDrivers, routeServiceability).
 export interface DisplayVehicle {
@@ -112,6 +112,8 @@ export interface OverlayRoute {
   code: string;
   shortName: string;
   stops: RouteStop[];
+  /** Fixed line colour (metro); otherwise one is picked from the palette. */
+  color?: string;
 }
 
 /** Several routes' paths at once, one color each (point-to-point search). */
@@ -123,7 +125,7 @@ export class RouteOverlayLayer {
   show(routes: OverlayRoute[]) {
     this.clear();
     routes.forEach((route, i) => {
-      const color = ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
+      const color = route.color ?? ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
       const ordered = [...route.stops].sort((a, b) => a.sequenceNum - b.sequenceNum);
       const latlngs: L.LatLngTuple[] = ordered.map((s) => [s.lat, s.lon]);
       this.layers.push(L.polyline(latlngs, { color, weight: 4, opacity: 0.7 }).addTo(this.map));
@@ -215,8 +217,23 @@ export class PinLayer {
 const CLUSTER_MAX_ZOOM = 15;
 const CLUSTER_CELL_PX = 50;
 
+/** Stop modes: label + two colours (fill / outline) picked to stay distinct from each other on the map. */
+export const MODES: { mode: VehicleMode; label: string; fill: string; outline: string }[] = [
+  { mode: "BUS", label: "Bus", fill: "#00d9ff", outline: "#005fcc" },
+  { mode: "METRO", label: "Metro", fill: "#ffa000", outline: "#7a4a00" },
+  { mode: "SUBWAY", label: "Train (MRTS & suburban)", fill: "#e040fb", outline: "#6a1b9a" },
+];
+const svg = (body: string) =>
+  `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const MODE_ICONS: Record<VehicleMode, string> = {
+  BUS: svg('<rect x="4" y="3" width="16" height="15" rx="2.5"/><path d="M4 11h16M8 21v-3M16 21v-3"/><circle cx="8" cy="14.5" r=".6"/><circle cx="16" cy="14.5" r=".6"/>'),
+  METRO: svg('<rect x="5" y="3" width="14" height="14" rx="4"/><path d="M5 11h14M9 21l2-4M15 21l-2-4"/><circle cx="9" cy="14" r=".6"/><circle cx="15" cy="14" r=".6"/>'),
+  SUBWAY: svg('<path d="M6 3h12a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M5 9h14M7 21l2-4M17 21l-2-4"/><circle cx="8.5" cy="13" r=".6"/><circle cx="15.5" cy="13" r=".6"/>'),
+};
+const modeStyle = (mode: string) => MODES.find((m) => m.mode === mode) ?? MODES[0];
+
 /**
- * All bus stops (8000+) as the idle backdrop. Only stops in the padded
+ * All stops (8000+, bus/metro/train) as the idle backdrop, each mode toggleable. Only stops in the padded
  * viewport are processed. Clustering is hand-rolled to avoid a dependency.
  */
 export class AllStopsLayer {
@@ -225,6 +242,7 @@ export class AllStopsLayer {
   // Padding 0.5 makes the canvas 4x the viewport's pixels, heavy on phones.
   private renderer = L.canvas({ padding: 0.2 });
   private stops: StopMasterEntry[];
+  private enabled = new Set<VehicleMode>(["BUS"]);
   private rebuildBound = () => this.rebuild();
   // Animating ~200 DOM cluster markers through a zoom hitches; drop them, rebuild at moveend.
   private hideBound = () => this.group.clearLayers();
@@ -234,7 +252,42 @@ export class AllStopsLayer {
     stops: StopMasterEntry[],
     private onStopClick?: (stop: StopMasterEntry) => void,
   ) {
-    this.stops = stops.filter((s) => s.vt === "BUS");
+    this.stops = stops.filter((s) => MODES.some((m) => m.mode === s.vt));
+  }
+
+  /** Which modes are drawn; any combination. */
+  setModes(modes: Iterable<VehicleMode>) {
+    this.enabled = new Set(modes);
+    if (this.visible) this.rebuild();
+  }
+
+  /** A translucent strip of square icon buttons, one per mode; each lights up in its colour when on. */
+  addToggleControl(onChange?: (modes: Set<VehicleMode>) => void) {
+    const control = new L.Control({ position: "topright" });
+    control.onAdd = () => {
+      const strip = L.DomUtil.create("div", "mode-toggle");
+      for (const m of MODES) {
+        const btn = L.DomUtil.create("button", "mode-btn", strip);
+        btn.type = "button";
+        btn.title = m.label;
+        btn.setAttribute("aria-label", m.label);
+        btn.style.setProperty("--mode-fill", m.fill);
+        btn.style.setProperty("--mode-outline", m.outline);
+        btn.innerHTML = MODE_ICONS[m.mode];
+        const sync = () => btn.setAttribute("aria-pressed", String(this.enabled.has(m.mode)));
+        sync();
+        btn.addEventListener("click", () => {
+          const next = new Set(this.enabled);
+          if (!next.delete(m.mode)) next.add(m.mode);
+          this.setModes(next);
+          sync();
+          onChange?.(next);
+        });
+      }
+      L.DomEvent.disableClickPropagation(strip);
+      return strip;
+    };
+    control.addTo(this.map);
   }
 
   setVisible(visible: boolean) {
@@ -257,8 +310,8 @@ export class AllStopsLayer {
     return L.circleMarker([s.lt, s.ln], {
       renderer: this.renderer,
       radius: 5,
-      color: "#005fcc", // deep blue outline keeps the dot readable on any tile colour
-      fillColor: "#00d9ff", // bright cyan
+      color: modeStyle(s.vt).outline, // dark outline keeps the dot readable on any tile colour
+      fillColor: modeStyle(s.vt).fill,
       fillOpacity: 1,
       weight: 2,
     })
@@ -270,7 +323,7 @@ export class AllStopsLayer {
     this.group.clearLayers();
     const zoom = Math.round(this.map.getZoom());
     const bounds = this.map.getBounds().pad(0.3);
-    const inView = this.stops.filter((s) => bounds.contains([s.lt, s.ln]));
+    const inView = this.stops.filter((s) => this.enabled.has(s.vt as VehicleMode) && bounds.contains([s.lt, s.ln]));
 
     if (zoom > CLUSTER_MAX_ZOOM) {
       for (const s of inView) this.dot(s).addTo(this.group);
@@ -280,7 +333,7 @@ export class AllStopsLayer {
     const cells = new Map<string, StopMasterEntry[]>();
     for (const s of inView) {
       const p = this.map.project([s.lt, s.ln], zoom);
-      const key = `${Math.floor(p.x / CLUSTER_CELL_PX)}:${Math.floor(p.y / CLUSTER_CELL_PX)}`;
+      const key = `${s.vt}:${Math.floor(p.x / CLUSTER_CELL_PX)}:${Math.floor(p.y / CLUSTER_CELL_PX)}`;
       const cell = cells.get(key);
       if (cell) cell.push(s);
       else cells.set(key, [s]);
@@ -297,7 +350,7 @@ export class AllStopsLayer {
       const size = n < 10 ? 12 : n < 100 ? 15 : n < 1000 ? 19 : 24;
       L.marker([lat, lng], {
         icon: L.divIcon({
-          className: "stop-cluster",
+          className: `stop-cluster stop-cluster-${members[0].vt.toLowerCase()}`,
           html: `<span>${members.length}</span>`,
           iconSize: [size, size],
         }),

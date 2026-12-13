@@ -968,3 +968,59 @@ label:has(> .suggestions) {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* Mode colours match MODES in map.ts. */
+.leaflet-marker-icon.stop-cluster-bus { border: 2px solid #00d9ff; }
+.leaflet-marker-icon.stop-cluster-metro { border: 2px solid #ffa000; }
+.leaflet-marker-icon.stop-cluster-subway { border: 2px solid #e040fb; }
+
+/* Translucent strip of square icon toggles (see addToggleControl in map.ts). */
+.mode-toggle {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(30, 32, 48, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.mode-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0 0 5px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  opacity: 0.7;
+  cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
+}
+/* Colour key: a bar in the mode's map colour stays visible even when the mode is off. */
+.mode-btn {
+  position: relative;
+}
+.mode-btn::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--mode-fill);
+  box-shadow: 0 0 0 1px var(--mode-outline);
+}
+.mode-btn:hover {
+  opacity: 1;
+}
+.mode-btn[aria-pressed="true"] {
+  opacity: 1;
+  background: color-mix(in srgb, var(--mode-fill) 55%, transparent);
+  border-color: var(--mode-fill);
+  box-shadow: 0 0 0 1px var(--mode-outline);
+}

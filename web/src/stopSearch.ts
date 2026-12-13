@@ -8,6 +8,7 @@ export function wireStopAutocomplete(
   suggestionsEl: HTMLElement,
   stops: StopMasterEntry[],
   onSelect: (stop: StopMasterEntry) => void,
+  accept: (stop: StopMasterEntry) => boolean = () => true,
 ) {
   function render(matches: StopMasterEntry[]) {
     suggestionsEl.innerHTML = "";
@@ -34,7 +35,7 @@ export function wireStopAutocomplete(
       suggestionsEl.hidden = true;
       return;
     }
-    const matches = stops.filter((s) => s.nm.toLowerCase().includes(query)).slice(0, MAX_SUGGESTIONS);
+    const matches = stops.filter((s) => accept(s) && s.nm.toLowerCase().includes(query)).slice(0, MAX_SUGGESTIONS);
     render(matches);
   });
 
