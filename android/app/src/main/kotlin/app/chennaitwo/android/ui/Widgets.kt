@@ -1,5 +1,6 @@
 package app.chennaitwo.android.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,8 +22,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -125,24 +124,32 @@ fun Suggestions(items: List<String>, onPick: (Int) -> Unit, modifier: Modifier =
     }
 }
 
-/** A select: a bordered box that opens a menu. */
+/** A select: a bordered box that unfolds its options in place, pushing the content below it down. */
 @Composable
 fun Select(label: String?, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalTokens.current
     var open by remember { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (label != null) Text(label, style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp), color = t.inkSoft)
-        Box {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, t.border, RoundedCornerShape(8.dp)).background(t.surface)
-                    .clickable { open = true }.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(options.firstOrNull { it.first == value }?.second ?: value, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("▾", color = t.muted)
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { open = false; onPick(k) }) }
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, t.border, RoundedCornerShape(8.dp)).background(t.surface)
+                .clickable { open = !open }.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(options.firstOrNull { it.first == value }?.second ?: value, Modifier.weight(1f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (open) "▴" else "▾", color = t.muted)
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, t.border, RoundedCornerShape(8.dp)).background(t.surface)) {
+                options.forEach { (k, v) ->
+                    Text(
+                        v,
+                        Modifier.fillMaxWidth().clickable { open = false; onPick(k) }.padding(horizontal = 10.dp, vertical = 12.dp),
+                        fontSize = 14.sp,
+                        fontWeight = if (k == value) FontWeight.Bold else FontWeight.Normal,
+                        color = if (k == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
