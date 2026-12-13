@@ -1,0 +1,45 @@
+package app.chennaitwo.android
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.chennaitwo.android.ui.LoginScreen
+import app.chennaitwo.android.ui.LoginViewModel
+import app.chennaitwo.data.AuthState
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as ChennaiTwoApp
+        setContent {
+            MaterialTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    LaunchedEffect(Unit) { app.auth.restore() }
+                    val state by app.auth.state.collectAsState()
+                    when (state) {
+                        AuthState.Unknown -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                        AuthState.LoggedIn -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Signed in") } // map lands in phase 3
+                        else -> {
+                            val vm: LoginViewModel = viewModel(factory = LoginViewModel.factory(app.auth))
+                            LoginScreen(vm)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
