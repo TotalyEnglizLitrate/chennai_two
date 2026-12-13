@@ -89,6 +89,7 @@ import app.chennaitwo.data.StopIndex
 import app.chennaitwo.data.StopResolver
 import app.chennaitwo.data.label
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
@@ -268,6 +269,10 @@ fun MapScreen(
         val c = controller
         if (c == null || !locating) { controller?.setUserLocation(null); return@LaunchedEffect }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                kotlinx.coroutines.delay(10_000)
+                if (!located) toast("Unable to get your location.")
+            }
             UserLocation.fixes(context).collect { fix ->
                 c.setUserLocation(fix)
                 if (!located) { located = true; c.flyTo(fix.lat, fix.lon, 16.0) }
