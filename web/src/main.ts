@@ -56,6 +56,10 @@ const statusEl = document.getElementById("status")!;
 const loginStatusEl = document.getElementById("login-status")!;
 
 const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement;
+const trainUnsupportedDialog = document.getElementById("train-unsupported") as HTMLDialogElement;
+for (const id of ["train-unsupported-close", "train-unsupported-ok"]) {
+  document.getElementById(id)!.addEventListener("click", () => trainUnsupportedDialog.close());
+}
 
 // First-visit notice, one point at a time; OK and "don't show again" only on the last.
 {
@@ -860,6 +864,9 @@ async function startMap() {
   }
 
   function legFareLine(l: InitiatedJourney["legs"][number]): string {
+    // Train (Subway/MRTS) legs need a CRIS UTS SDK token this web client can't produce (see
+    // confirmJourney's doc comment) — they're priced here but skipped when booking, not bought.
+    if (l.travelMode === "Subway") return `  Train: ${inr(l.estimatedMaxFare)} — not bookable from this site, buy separately`;
     const bookable = l.bookingAllowed && !!l.legExtraInfo?.contents.categories?.length;
     return `  ${l.travelMode}: ${bookable ? inr(l.estimatedMaxFare) : "no ticket needed"}`;
   }
@@ -870,9 +877,13 @@ async function startMap() {
       journeyStatusEl.textContent = "Pricing journey...";
       const j = await client.initiateJourney(journeyId);
       logBooking("initiate", j);
-      const bookable = j.legs.some((l) => l.bookingAllowed && l.legExtraInfo?.contents.categories?.length);
-      if (!bookable) {
-        journeyStatusEl.textContent = "Nothing in that journey can be booked as a ticket.";
+      const bookableLegs = j.legs.filter((l) => l.travelMode !== "Subway" && l.bookingAllowed && l.legExtraInfo?.contents.categories?.length);
+      const hasSubway = j.legs.some((l) => l.travelMode === "Subway");
+      if (bookableLegs.length === 0) {
+        if (hasSubway) trainUnsupportedDialog.showModal();
+        journeyStatusEl.textContent = hasSubway
+          ? "This journey's only ticket is a train (MRTS/suburban) leg, which this site can't book — buy it separately."
+          : "Nothing in that journey can be booked as a ticket.";
         return;
       }
       journeyStatusEl.textContent = "";

@@ -302,7 +302,26 @@ export interface InitiatedLeg {
   skipBooking: boolean;
   estimatedMinFare: Money | null;
   estimatedMaxFare: Money | null;
-  legExtraInfo: { contents: { categories?: FrfsQuoteCategory[] } } | null;
+  legExtraInfo: {
+    contents: {
+      categories?: FrfsQuoteCategory[];
+      /**
+       * Present on Subway ("SUBWAY"/MRTS) legs. The app derives its CRIS UTS SDK booking
+       * input from the first and last entries: `sourceStationCode` = routeInfo[0].originStop.code,
+       * `destinationStationCode` = routeInfo[routeInfo.length-1].destinationStop.code,
+       * plus that last entry's `providerRouteId`/`ticketTypeCode`. See confirmJourney's doc comment:
+       * this client cannot complete a Subway leg, since the booking authorization (`crisSdkResponse`)
+       * can only be produced by CRIS's own native UTS SDK running inside the official app.
+       */
+      routeInfo?: {
+        allAvailableRoutes: string[];
+        originStop: { code: string; name: string };
+        destinationStop: { code: string; name: string };
+        providerRouteId: string;
+        ticketTypeCode: string;
+      }[];
+    };
+  } | null;
 }
 
 export interface InitiatedJourney {
@@ -319,6 +338,16 @@ export interface JourneyConfirmRequest {
     journeyLegOrder: number;
     skipBooking: boolean;
     categorySelectionReq: { quoteCategoryId: string; quantity: number }[];
+    /**
+     * Subway ("SUBWAY"/MRTS) legs only. A booking-authorization token the app obtains by calling
+     * CRIS's own native UTS SDK (in.org.cris.utsmasdk, bundled in the Android app) with the rider's
+     * phone number and a device registration it holds (deviceID/zone/agentAccountID/sdkActivationKey
+     * from a prior `/cris/getSDKData` + `/cris/otp/generation` device-binding flow). That SDK talks
+     * directly to CRIS's backend — not api.moving.tech — and the token is opaque and device-bound.
+     * There's no way to obtain one outside the real app on a real device, and this client doesn't
+     * try: see confirmJourney.
+     */
+    crisSdkResponse?: string;
   }[];
   enableOffer: boolean;
 }

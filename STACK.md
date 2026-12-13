@@ -176,8 +176,30 @@ Unconfirmed: only `PENDING` was ever captured, so paid payment-status values,
 the resulting leg/ticket states and how Metro (CMRL) tickets look afterwards
 are unknown (the UI prints whatever the backend returns). Quantity is fixed at
 1 adult. Paid multi-leg journeys are not shown in "My tickets" (that view
-only lists single-mode bus journeys). `skipBooking` is always false; its
-meaning is a guess.
+only lists single-mode bus journeys). `skipBooking` is always false in every bus/metro leg captured; its
+meaning there is a guess, but static analysis of the decompiled app (not traffic — see
+below) shows it does get set `true` deliberately for one case: Subway/MRTS legs this
+client can't book (next paragraph).
+
+### Subway (MRTS/suburban) legs: not bookable from this client
+
+A Subway leg's `confirm` element needs an extra field, `crisSdkResponse` — found by
+decompiling the app's bundled JS and its native `in.org.cris.utsmasdk` module (CRIS's own
+"UTS" ticketing SDK), not from captured traffic; this call couldn't be captured because the
+CRIS SDK talks to CRIS's backend directly, over its own connection, not through api.moving.tech,
+so mitmproxy on the device's HTTP proxy setting doesn't see it. The app gets that token by
+calling the native SDK's `requestBooking()` with the rider's phone number plus a device
+registration (`deviceID`/`zone`/`agentAccountID`/`sdkActivationKey`) the app holds from an
+earlier `/cris/getSDKData` + `/cris/otp/generation` handshake; the SDK then does its own
+signed exchange with CRIS's backend and returns an opaque, device-bound token.
+
+There's no HTTP equivalent for this client to call, and reproducing CRIS's device-registration
+and signing scheme to request one ourselves would mean impersonating a different, credentialed
+integration against a government ticketing backend — out of scope here, not attempted. So
+`confirmJourney()` sends Subway legs with `skipBooking: true` by default (the rest of a mixed
+journey still books); buy a standalone train ticket in the official app instead. The route/stop
+data for Subway (station codes, line colours, `frfs/route/<code>?vehicleType="SUBWAY"`) is
+otherwise fully supported — only the purchase step is blocked.
 
 ### Multi-leg activation (verified: order = leg order, sub-leg 1)
 

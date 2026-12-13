@@ -371,16 +371,33 @@ export class ChennaiOneClient {
   /**
    * Books every bookable leg of an initiated journey (1 adult each) and
    * creates the single payment order. Walk legs get no selection.
+   *
+   * Subway ("SUBWAY"/MRTS) legs are a special case: the app only books one if it has a
+   * `crisSdkResponse` for it (see JourneyConfirmRequest), produced by calling CRIS's own native
+   * UTS SDK from inside the Android app — a separate, device-registered integration with CRIS's
+   * backend, not api.moving.tech. There's no HTTP equivalent to call instead, and this client
+   * can't produce that token, so by default a Subway leg is sent with `skipBooking: true` (the
+   * rest of the journey still books normally). Pass a `crisSdkResponse` via `subwayResponses`,
+   * keyed by `journeyLegOrder`, only if you already have one from elsewhere (e.g. a capture from
+   * the real app for that exact rider/leg) — this client has no way to obtain one itself.
    */
-  confirmJourney(journey: InitiatedJourney): Promise<JourneyConfirmResponse> {
+  confirmJourney(
+    journey: InitiatedJourney,
+    subwayResponses?: Record<number, string>,
+  ): Promise<JourneyConfirmResponse> {
     const body: JourneyConfirmRequest = {
       journeyConfirmReqElements: journey.legs.map((leg) => {
         const category = leg.legExtraInfo?.contents.categories?.[0];
+        const crisSdkResponse = leg.travelMode === "Subway" ? subwayResponses?.[leg.order] : undefined;
+        const unbookableSubway = leg.travelMode === "Subway" && !crisSdkResponse;
         return {
           journeyLegOrder: leg.order,
-          skipBooking: false,
+          skipBooking: unbookableSubway,
           categorySelectionReq:
-            leg.bookingAllowed && category ? [{ quoteCategoryId: category.categoryId, quantity: 1 }] : [],
+            leg.bookingAllowed && category && !unbookableSubway
+              ? [{ quoteCategoryId: category.categoryId, quantity: 1 }]
+              : [],
+          ...(crisSdkResponse ? { crisSdkResponse } : {}),
         };
       }),
       enableOffer: true,
