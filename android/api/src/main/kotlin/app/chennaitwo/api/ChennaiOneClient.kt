@@ -269,13 +269,16 @@ class ChennaiOneClient(
         return get("/assetManifest?assetTypes=$q")
     }
 
-    /** The snapshot file itself is fetchable without auth and without our headers. */
-    suspend fun fetchRouteMaster(url: String): RouteMasterSnapshot {
+    /** GET an absolute URL with no token and none of our headers (CDN files, map styles). */
+    suspend fun fetchText(url: String): String {
         val res = http.request { url(url); method = HttpMethod.Get }
         val text = res.bodyAsText()
         if (!res.status.isSuccess()) throw apiError(res.status.value, text, res.status.description)
-        return decode(text)
+        return text
     }
+
+    /** The snapshot file itself is fetchable without auth and without our headers. */
+    suspend fun fetchRouteMaster(url: String): RouteMasterSnapshot = decode(fetchText(url))
 
     suspend fun frfsRoute(routeCode: String, city: String = "Chennai", vehicleType: VehicleMode = VehicleMode.BUS): RouteDetails =
         get("/frfs/route/$routeCode/?city=${URLEncoder.encode(city, Charsets.UTF_8)}&platformType=%22MULTIMODAL%22&vehicleType=%22${vehicleType.api}%22&")
