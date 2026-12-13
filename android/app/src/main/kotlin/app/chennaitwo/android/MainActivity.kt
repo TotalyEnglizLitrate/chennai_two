@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.chennaitwo.android.booking.BookingViewModel
 import app.chennaitwo.android.map.MapScreen
 import app.chennaitwo.android.map.MapViewModel
 import app.chennaitwo.android.map.TrackViewModel
@@ -59,5 +60,8 @@ private fun MapHome(app: ChennaiTwoApp) {
     val trip: TripViewModel = viewModel(
         factory = TripViewModel.factory(app.routeSearch, vm.index) { app.auth.onInvalidToken() },
     )
-    MapScreen(vm, track, trip)
+    val booking: BookingViewModel = viewModel(
+        factory = BookingViewModel.factory(app.booking, app.sessionStore::deviceId) { app.auth.onInvalidToken() },
+    )
+    MapScreen(vm, track, trip, booking)
 }

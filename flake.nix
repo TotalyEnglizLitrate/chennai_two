@@ -45,7 +45,7 @@
           sdkRoot = "${sdk.androidsdk}/libexec/android-sdk";
           # Lean SDK for building android/ (no emulator or system images).
           buildSdk = androidPkgs.androidenv.composeAndroidPackages {
-            platformVersions = [ "35" ];
+            platformVersions = [ "36" ];
             buildToolsVersions = [ "35.0.0" ];
             includeEmulator = false;
             includeSystemImages = false;

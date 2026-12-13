@@ -24,12 +24,12 @@ abstract class CopyStops : DefaultTask() {
 
 android {
     namespace = "app.chennaitwo.android"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.chennaitwo.android"
         minSdk = 23
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -78,4 +78,5 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.maplibre)
+    implementation(libs.androidx.browser)
 }

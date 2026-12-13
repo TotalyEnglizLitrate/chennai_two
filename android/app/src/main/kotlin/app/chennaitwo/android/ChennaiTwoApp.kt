@@ -8,6 +8,7 @@ import app.chennaitwo.android.map.FileRouteMasterCache
 import app.chennaitwo.android.map.MapSettings
 import app.chennaitwo.android.map.OfflineMapManager
 import app.chennaitwo.data.AuthRepository
+import app.chennaitwo.data.BookingRepository
 import app.chennaitwo.data.RouteCatalog
 import app.chennaitwo.data.RouteMasterRepository
 import app.chennaitwo.data.RouteSearch
@@ -26,6 +27,8 @@ class ChennaiTwoApp : Application() {
 
     val mapSettings by lazy { MapSettings(this) }
     val basemapStyles by lazy { BasemapStyles(this, client) }
+    val sessionStore by lazy { AndroidSessionStore(this) }
+    val booking by lazy { BookingRepository(client) }
     val offlineMap by lazy { OfflineMapManager(this) }
     val routeCatalog by lazy { RouteCatalog(client) }
     val routeSearch by lazy { RouteSearch(client, routeCatalog) }
@@ -46,7 +49,7 @@ class ChennaiTwoApp : Application() {
                 "x-device" to "android/${Build.MODEL}",
             ),
         )
-        auth = AuthRepository(client, AndroidSessionStore(this))
+        auth = AuthRepository(client, sessionStore)
     }
 
     private companion object {

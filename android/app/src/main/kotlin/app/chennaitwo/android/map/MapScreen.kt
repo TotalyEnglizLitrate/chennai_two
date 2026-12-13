@@ -16,7 +16,11 @@ import androidx.compose.ui.graphics.Color
 import app.chennaitwo.api.LatLon
 import app.chennaitwo.api.StopMasterEntry
 import app.chennaitwo.api.VehicleMode
+import app.chennaitwo.android.booking.BookingHost
+import app.chennaitwo.android.booking.BookingViewModel
 import app.chennaitwo.data.OverlayColors
+import app.chennaitwo.data.StopIndex
+import app.chennaitwo.data.StopResolver
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -94,7 +98,7 @@ private fun OfflineStatusLine(status: OfflineStatus, onDownload: () -> Unit) {
 }
 
 @Composable
-fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel) {
+fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel, booking: BookingViewModel) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val index by vm.index.collectAsState()
@@ -260,13 +264,20 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel) {
                         modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
-                if (tui.route != null) TextButton(onClick = track::clear) { Text("Clear route") }
+                tui.route?.let { route ->
+                    Row {
+                        TextButton(onClick = { booking.openTicket(route) }) { Text("Buy ticket") }
+                        TextButton(onClick = track::clear) { Text("Clear route") }
+                    }
+                }
             } else {
                 TripPanel(
                     ui = tripUi,
                     arming = arming,
                     onArm = { pin -> arming = pin; controller?.arm(pin) },
                     trip = trip,
+                    index = index,
+                    booking = booking,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -277,6 +288,8 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel) {
             }
             OfflineStatusLine(offline, onDownload = vm::downloadOffline)
         }
+
+        BookingHost(booking, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp))
 
         selected?.let { stop ->
             Card(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp).fillMaxWidth()) {
@@ -296,7 +309,7 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel) {
 }
 
 @Composable
-private fun TripPanel(ui: TripUi, arming: Pin?, onArm: (Pin?) -> Unit, trip: TripViewModel) {
+private fun TripPanel(ui: TripUi, arming: Pin?, onArm: (Pin?) -> Unit, trip: TripViewModel, index: StopIndex?, booking: BookingViewModel) {
     val surface = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(VehicleMode.BUS to "Bus", VehicleMode.METRO to "Metro", VehicleMode.SUBWAY to "Train").forEach { (m, label) ->
@@ -329,7 +342,12 @@ private fun TripPanel(ui: TripUi, arming: Pin?, onArm: (Pin?) -> Unit, trip: Tri
                     itemsIndexed(out.routes, key = { _, r -> r.code }) { i, r ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                             Box(Modifier.size(14.dp).background(Color(android.graphics.Color.parseColor(OverlayColors.colorFor(r, i, out.mode))), MaterialTheme.shapes.extraSmall))
-                            Text("  ${r.shortName}: ${r.longName}", style = MaterialTheme.typography.bodySmall)
+                            Text("  ${r.shortName}: ${r.longName}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            // A ticket is only offered when both searched stops can be placed on this route.
+                            val pair = out.legPairs[r.code]?.let { StopResolver.pairOnRoute(r, it, index) }
+                            if (out.mode == VehicleMode.BUS && pair != null) {
+                                TextButton(onClick = { booking.openTicket(r, pair.first, pair.second) }) { Text("Book") }
+                            }
                         }
                     }
                 }
@@ -340,7 +358,10 @@ private fun TripPanel(ui: TripUi, arming: Pin?, onArm: (Pin?) -> Unit, trip: Tri
                 Column(Modifier.padding(8.dp)) {
                     out.journeys.take(5).forEach { j ->
                         val fare = if (j.totalMinFare == j.totalMaxFare) "₹${j.totalMinFare?.toInt()}" else "₹${j.totalMinFare?.toInt()}–${j.totalMaxFare?.toInt()}"
-                        Text("${j.modes.joinToString(" → ")} · ${j.duration / 60} min · $fare", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${j.modes.joinToString(" → ")} · ${j.duration / 60} min · $fare", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { booking.openJourney(j.journeyId) }) { Text("Book") }
+                        }
                     }
                 }
             }
