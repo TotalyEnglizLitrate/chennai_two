@@ -37,6 +37,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
@@ -76,6 +77,12 @@ enum class Pin(val label: String, val colour: String) {
 
 /** Mode colours as on the web map: fill / outline picked to stay distinct on any tile colour. */
 object StopColours {
+    class Pair(val fill: String, val outline: String)
+    fun of(mode: String) = when (mode) {
+        "METRO" -> Pair(METRO_FILL, METRO_OUTLINE)
+        "SUBWAY" -> Pair(SUBWAY_FILL, SUBWAY_OUTLINE)
+        else -> Pair(BUS_FILL, BUS_OUTLINE)
+    }
     const val BUS_FILL = "#00d9ff"; const val BUS_OUTLINE = "#005fcc"
     const val METRO_FILL = "#ffa000"; const val METRO_OUTLINE = "#7a4a00"
     const val SUBWAY_FILL = "#e040fb"; const val SUBWAY_OUTLINE = "#6a1b9a"
@@ -124,7 +131,7 @@ class StopsMapController(
 
     fun setModes(modes: Set<String>) {
         this.modes = modes
-        map.getStyle { style -> style.getSourceAs<GeoJsonSource>(SOURCE)?.setGeoJson(featureCollection()) }
+        map.getStyle { style -> STOP_MODES.forEach { m -> style.getSourceAs<GeoJsonSource>(src(m))?.setGeoJson(featureCollection(m)) } }
     }
 
     /** Shows routes (lines + their stops) and hides the all-stops backdrop; an empty list brings it back. */
@@ -230,7 +237,7 @@ class StopsMapController(
     }
 
     private fun onTap(point: PointF) {
-        val hits = map.queryRenderedFeatures(point, LIVE, CLUSTERS, STOPS, ROUTE_STOPS)
+        val hits = map.queryRenderedFeatures(point, LIVE, *STOP_MODES.flatMap { listOf(clusters(it), dots(it)) }.toTypedArray(), ROUTE_STOPS)
         val feature = hits.firstOrNull()
         when {
             feature == null -> onStopTapped(null)
@@ -243,8 +250,9 @@ class StopsMapController(
         }
     }
 
-    private fun featureCollection(): String {
-        val features = index.stops.filter { it.vt in modes }.map { s ->
+    /** One source per kind of stop: clusters only ever group stops of the same kind, and take that kind's colour. */
+    private fun featureCollection(mode: String): String {
+        val features = index.stops.filter { it.vt == mode && it.vt in modes }.map { s ->
             buildJsonObject {
                 put("type", "Feature")
                 put("geometry", buildJsonObject {
@@ -319,7 +327,7 @@ class StopsMapController(
 
     private fun applyVisibility(style: Style) {
         val v = if (stopsVisible) Property.VISIBLE else Property.NONE
-        listOf(CLUSTERS, CLUSTER_COUNT, STOPS).forEach { style.getLayer(it)?.setProperties(visibility(v)) }
+        STOP_MODES.flatMap { listOf(clusters(it), clusterCount(it), dots(it)) }.forEach { style.getLayer(it)?.setProperties(visibility(v)) }
     }
 
     private fun arrowBitmap(): Bitmap {
@@ -335,46 +343,46 @@ class StopsMapController(
     }
 
     private fun install(style: Style) {
-        style.addSource(
-            GeoJsonSource(
-                SOURCE,
-                featureCollection(),
-                GeoJsonOptions().withCluster(true).withClusterRadius(50).withClusterMaxZoom(CLUSTER_MAX_ZOOM),
-            ),
-        )
-        val byMode = { bus: String, metro: String, subway: String ->
-            Expression.match(get("vt"), Expression.color(android.graphics.Color.parseColor(bus)),
-                Expression.stop("METRO", Expression.color(android.graphics.Color.parseColor(metro))),
-                Expression.stop("SUBWAY", Expression.color(android.graphics.Color.parseColor(subway))))
-        }
-        style.addLayer(
-            CircleLayer(CLUSTERS, SOURCE).withFilter(has("point_count")).withProperties(
-                circleColor(Expression.color(android.graphics.Color.parseColor("#3d59a1"))),
-                circleStrokeColor(Expression.color(android.graphics.Color.WHITE)),
-                circleStrokeWidth(2f),
-                circleRadius(
-                    Expression.step(get("point_count"), Expression.literal(14f),
-                        Expression.stop(50, 18f), Expression.stop(200, 23f), Expression.stop(1000, 28f)),
+        for (m in STOP_MODES) {
+            val c = StopColours.of(m)
+            style.addSource(
+                GeoJsonSource(
+                    src(m),
+                    featureCollection(m),
+                    GeoJsonOptions().withCluster(true).withClusterRadius(50).withClusterMaxZoom(CLUSTER_MAX_ZOOM),
                 ),
-            ),
-        )
-        style.addLayer(
-            SymbolLayer(CLUSTER_COUNT, SOURCE).withFilter(has("point_count")).withProperties(
-                textField(get("point_count_abbreviated")),
-                textFont(arrayOf("Noto Sans Regular")),
-                textSize(12f),
-                textColor(Expression.color(android.graphics.Color.WHITE)),
-            ),
-        )
-        style.addLayer(
-            CircleLayer(STOPS, SOURCE).withFilter(not(has("point_count"))).withProperties(
-                circleColor(byMode(StopColours.BUS_FILL, StopColours.METRO_FILL, StopColours.SUBWAY_FILL)),
-                circleStrokeColor(byMode(StopColours.BUS_OUTLINE, StopColours.METRO_OUTLINE, StopColours.SUBWAY_OUTLINE)),
-                circleStrokeWidth(1.5f),
-                circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(),
-                    Expression.stop(11, 3f), Expression.stop(16, 7f))),
-            ),
-        )
+            )
+            style.addLayer(
+                CircleLayer(clusters(m), src(m)).withFilter(has("point_count")).withProperties(
+                    circleColor(Expression.color(android.graphics.Color.parseColor(c.fill))),
+                    circleOpacity(0.8f),
+                    circleStrokeColor(Expression.color(android.graphics.Color.parseColor(c.outline))),
+                    circleStrokeWidth(2f),
+                    circleRadius(
+                        Expression.step(get("point_count"), Expression.literal(14f),
+                            Expression.stop(50, 18f), Expression.stop(200, 23f), Expression.stop(1000, 28f)),
+                    ),
+                ),
+            )
+            style.addLayer(
+                SymbolLayer(clusterCount(m), src(m)).withFilter(has("point_count")).withProperties(
+                    textField(get("point_count_abbreviated")),
+                    textFont(arrayOf("Noto Sans Regular")),
+                    textSize(12f),
+                    textColor(Expression.color(android.graphics.Color.parseColor(c.outline))),
+                    textAllowOverlap(true),
+                ),
+            )
+            style.addLayer(
+                CircleLayer(dots(m), src(m)).withFilter(not(has("point_count"))).withProperties(
+                    circleColor(Expression.color(android.graphics.Color.parseColor(c.fill))),
+                    circleStrokeColor(Expression.color(android.graphics.Color.parseColor(c.outline))),
+                    circleStrokeWidth(1.5f),
+                    circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(),
+                        Expression.stop(11, 3f), Expression.stop(16, 7f))),
+                ),
+            )
+        }
         installRouteAndLive(style)
     }
 
@@ -389,7 +397,7 @@ class StopsMapController(
                 lineColor(Expression.toColor(get("color"))),
                 lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
             ),
-            CLUSTERS,
+            clusters(STOP_MODES.first()),
         )
         style.addLayer(
             CircleLayer(ROUTE_STOPS, ROUTE_STOPS_SRC).withProperties(
@@ -454,10 +462,11 @@ class StopsMapController(
         const val PINS_SRC = "pins-src"
         const val PINS = "pins"
         const val PIN_LABELS = "pin-labels"
-        const val SOURCE = "stops"
-        const val CLUSTERS = "stops-clusters"
-        const val CLUSTER_COUNT = "stops-cluster-count"
-        const val STOPS = "stops-dots"
+        val STOP_MODES = listOf("BUS", "METRO", "SUBWAY")
+        fun src(mode: String) = "stops-$mode"
+        fun clusters(mode: String) = "stops-clusters-$mode"
+        fun clusterCount(mode: String) = "stops-cluster-count-$mode"
+        fun dots(mode: String) = "stops-dots-$mode"
         // Above this zoom stops are individual dots; at or below it they group into count bubbles.
         const val CLUSTER_MAX_ZOOM = 15
     }
