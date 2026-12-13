@@ -7,6 +7,7 @@ import kotlinx.serialization.builtins.ListSerializer
 /** The bundled stop list (bus, metro and train), searched by name. Port of web/src/stopSearch.ts. */
 class StopIndex(val stops: List<StopMasterEntry>) {
     private val lowerNames = stops.map { it.nm.lowercase() }
+    val byCode: Map<String, StopMasterEntry> = stops.associateBy { it.cd }
 
     /**
      * Stops whose name contains [query] (at least [MIN_QUERY] characters, case-insensitive), names

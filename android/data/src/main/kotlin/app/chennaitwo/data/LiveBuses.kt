@@ -18,8 +18,6 @@ sealed interface LiveUpdate {
 
 object LiveBuses {
     const val INTERVAL_MS = 5_000L
-    private const val MAX_BACKOFF_MS = 60_000L
-    private const val DEFAULT_RATE_LIMIT_MS = 30_000L
 
     /**
      * Every live vehicle on one route, polled with one `routeServiceability` call per tick (the area
@@ -42,22 +40,19 @@ object LiveBuses {
                         return@flow
                     }
                     e.isRateLimited -> {
-                        wait = (e.retryAfterSeconds ?: (DEFAULT_RATE_LIMIT_MS / 1000)) * 1000 + 1000
+                        wait = Polling.rateLimitWait(e)
                         emit(LiveUpdate.Problem("Rate limited", wait))
                     }
                     else -> {
-                        wait = backoff(intervalMs, ++failures)
+                        wait = Polling.backoff(intervalMs, ++failures)
                         emit(LiveUpdate.Problem(e.message ?: "Request failed", wait))
                     }
                 }
             } catch (e: Exception) {
-                wait = backoff(intervalMs, ++failures)
+                wait = Polling.backoff(intervalMs, ++failures)
                 emit(LiveUpdate.Problem("No connection", wait))
             }
             delay(wait)
         }
     }
-
-    private fun backoff(intervalMs: Long, failures: Int): Long =
-        minOf(intervalMs shl (failures - 1).coerceAtMost(10), MAX_BACKOFF_MS)
 }
