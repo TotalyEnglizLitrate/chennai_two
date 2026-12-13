@@ -1,0 +1,29 @@
+package app.chennaitwo.android.map
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsStore by preferencesDataStore("settings")
+
+/** Whether the map follows the system theme or is pinned light/dark (the web app's header button). */
+enum class MapTheme {
+    SYSTEM, LIGHT, DARK;
+
+    fun next() = entries[(ordinal + 1) % entries.size]
+    fun isDark(systemDark: Boolean) = this == DARK || (this == SYSTEM && systemDark)
+}
+
+class MapSettings(context: Context) {
+    private val ds = context.applicationContext.settingsStore
+    private val key = stringPreferencesKey("map_theme")
+
+    val theme: Flow<MapTheme> = ds.data.map { p -> p[key]?.let { runCatching { MapTheme.valueOf(it) }.getOrNull() } ?: MapTheme.SYSTEM }
+
+    suspend fun setTheme(theme: MapTheme) {
+        ds.edit { it[key] = theme.name }
+    }
+}

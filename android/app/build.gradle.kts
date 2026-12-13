@@ -1,7 +1,25 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+}
+
+/** The web app's stops.json is the single source for the bundled stop list: copy it into the APK assets. */
+abstract class CopyStops : DefaultTask() {
+    @get:InputFile abstract val source: RegularFileProperty
+    @get:OutputDirectory abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        source.get().asFile.copyTo(outDir.file("stops.json").get().asFile, overwrite = true)
+    }
 }
 
 android {
@@ -10,7 +28,7 @@ android {
 
     defaultConfig {
         applicationId = "app.chennaitwo.android"
-        minSdk = 21
+        minSdk = 23
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
@@ -26,11 +44,20 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-        // java.time (used by :api) is API 26+; desugaring backports it to minSdk 21.
+        // java.time (used by :api) is API 26+; desugaring backports it to API 23-25.
         isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures { compose = true }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val copy = tasks.register<CopyStops>("copy${variant.name.replaceFirstChar { it.uppercase() }}Stops") {
+            source.set(rootProject.layout.projectDirectory.file("../web/public/stops.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(copy, CopyStops::outDir)
+    }
 }
 
 kotlin {
@@ -50,4 +77,5 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.maplibre)
 }

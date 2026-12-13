@@ -3,7 +3,13 @@ package app.chennaitwo.android
 import android.app.Application
 import android.os.Build
 import app.chennaitwo.api.ChennaiOneClient
+import app.chennaitwo.android.map.BasemapStyles
+import app.chennaitwo.android.map.MapSettings
 import app.chennaitwo.data.AuthRepository
+import app.chennaitwo.data.StopIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.maplibre.android.MapLibre
 
 /** Hand-wired dependencies; small enough not to need a DI framework. */
 class ChennaiTwoApp : Application() {
@@ -12,8 +18,17 @@ class ChennaiTwoApp : Application() {
     lateinit var auth: AuthRepository
         private set
 
+    val mapSettings by lazy { MapSettings(this) }
+    val basemapStyles by lazy { BasemapStyles(this, client) }
+
+    /** The bundled stop list (copied from web/public/stops.json at build time). Parsed off the main thread. */
+    suspend fun loadStops(): StopIndex = withContext(Dispatchers.Default) {
+        StopIndex.parse(assets.open("stops.json").bufferedReader().use { it.readText() })
+    }
+
     override fun onCreate() {
         super.onCreate()
+        MapLibre.getInstance(this)
         client = ChennaiOneClient(
             defaultHeaders = mapOf(
                 "x-package" to "chennai-two-android",
