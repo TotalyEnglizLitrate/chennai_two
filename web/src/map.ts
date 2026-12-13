@@ -1,3 +1,4 @@
+import { splitOverlaps } from "./routeOverlap.js";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -418,11 +419,26 @@ export class RouteOverlayLayer {
 
   show(routes: OverlayRoute[]) {
     this.clear();
+    const colorOf = (i: number) => routes[i].color ?? ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
+    const orderedStops = routes.map((r) => [...r.stops].sort((a, b) => a.sequenceNum - b.sequenceNum));
+    // Where routes overlap, each gets a dashed copy of the shared stretch and the dashes interleave, so every
+    // colour shows one after another along the line; stretches only one route uses stay solid.
+    const DASH = 10;
+    for (const piece of splitOverlaps(orderedStops.map((st) => st.map((s): L.LatLngTuple => [s.lat, s.lon])))) {
+      const k = piece.routes.length;
+      piece.routes.forEach((r, i) => {
+        const style: L.PolylineOptions = { color: colorOf(r), weight: 4, opacity: 0.7 };
+        if (k > 1) {
+          style.dashArray = `${DASH} ${DASH * (k - 1)}`;
+          style.dashOffset = String(i * DASH);
+          style.lineCap = "butt";
+        }
+        this.layers.push(L.polyline(piece.coords, style).addTo(this.map));
+      });
+    }
     routes.forEach((route, i) => {
-      const color = route.color ?? ROUTE_OVERLAY_COLORS[i % ROUTE_OVERLAY_COLORS.length];
-      const ordered = [...route.stops].sort((a, b) => a.sequenceNum - b.sequenceNum);
-      const latlngs: L.LatLngTuple[] = ordered.map((s) => [s.lat, s.lon]);
-      this.layers.push(L.polyline(latlngs, { color, weight: 4, opacity: 0.7 }).addTo(this.map));
+      const color = colorOf(i);
+      const ordered = orderedStops[i];
       for (const stop of ordered) {
         this.layers.push(
           L.circleMarker([stop.lat, stop.lon], {
