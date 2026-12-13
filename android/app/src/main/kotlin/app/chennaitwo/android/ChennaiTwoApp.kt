@@ -5,6 +5,7 @@ import android.os.Build
 import app.chennaitwo.api.ChennaiOneClient
 import app.chennaitwo.android.map.BasemapStyles
 import app.chennaitwo.android.map.MapSettings
+import app.chennaitwo.android.map.OfflineMapManager
 import app.chennaitwo.data.AuthRepository
 import app.chennaitwo.data.StopIndex
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ class ChennaiTwoApp : Application() {
 
     val mapSettings by lazy { MapSettings(this) }
     val basemapStyles by lazy { BasemapStyles(this, client) }
+    val offlineMap by lazy { OfflineMapManager(this) }
 
     /** The bundled stop list (copied from web/public/stops.json at build time). Parsed off the main thread. */
     suspend fun loadStops(): StopIndex = withContext(Dispatchers.Default) {

@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 private fun MapHome(app: ChennaiTwoApp) {
     val vm: MapViewModel = viewModel(
-        factory = MapViewModel.factory(app.mapSettings, app.basemapStyles, app::loadStops),
+        factory = MapViewModel.factory(app.mapSettings, app.basemapStyles, app.offlineMap, app::loadStops),
     )
     MapScreen(vm)
 }

@@ -1,6 +1,12 @@
 package app.chennaitwo.android.map
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +48,24 @@ private fun themeGlyph(t: MapTheme) = when (t) { MapTheme.SYSTEM -> "◐"; MapTh
 private fun themeLabel(t: MapTheme) = when (t) { MapTheme.SYSTEM -> "Map follows system"; MapTheme.LIGHT -> "Map pinned light"; MapTheme.DARK -> "Map pinned dark" }
 
 @Composable
+private fun OfflineStatusLine(status: OfflineStatus, onDownload: () -> Unit) {
+    when (status) {
+        OfflineStatus.Checking, OfflineStatus.Ready -> {}
+        is OfflineStatus.Downloading -> Text(
+            if (status.total > 0) "Saving the Chennai map for offline use… ${status.done * 100 / status.total}%" else "Saving the Chennai map for offline use…",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        OfflineStatus.WaitingForWifi -> TextButton(onClick = onDownload) { Text("Save the Chennai map for offline use (waiting for Wi-Fi)") }
+        is OfflineStatus.Failed -> Text(
+            "Offline map: ${status.message}",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 fun MapScreen(vm: MapViewModel) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -49,6 +73,9 @@ fun MapScreen(vm: MapViewModel) {
     val theme by vm.theme.collectAsState()
     val modes by vm.modes.collectAsState()
     val selected by vm.selected.collectAsState()
+    val query by vm.query.collectAsState()
+    val results by vm.results.collectAsState()
+    val offline by vm.offlineStatus.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val dark = theme.isDark(systemDark)
 
@@ -95,12 +122,32 @@ fun MapScreen(vm: MapViewModel) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
         Column(Modifier.safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = vm::setQuery,
+                placeholder = { Text("Search stops") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small),
+            )
+            if (results.isNotEmpty()) {
+                Card(Modifier.fillMaxWidth()) {
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(results, key = { it.cd }) { stop ->
+                            Text(
+                                stop.label,
+                                modifier = Modifier.fillMaxWidth().clickable { vm.pick(stop); controller?.flyTo(stop) }.padding(12.dp),
+                            )
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
                     FilterChip(selected = m in modes, onClick = { vm.toggleMode(m) }, label = { Text(label) })
                 }
                 TextButton(onClick = vm::cycleTheme) { Text("${themeGlyph(theme)} ${themeLabel(theme)}") }
             }
+            OfflineStatusLine(offline, onDownload = vm::downloadOffline)
         }
 
         selected?.let { stop ->
