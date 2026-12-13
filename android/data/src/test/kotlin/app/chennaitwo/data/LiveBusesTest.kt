@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package app.chennaitwo.data
 
 import app.chennaitwo.api.ChennaiOneClient
