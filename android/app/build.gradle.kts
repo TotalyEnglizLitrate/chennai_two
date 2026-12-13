@@ -34,6 +34,17 @@ android {
         versionName = "0.1.0"
     }
 
+    // One APK per CPU architecture: MapLibre's native library is most of the size, and a phone only needs its own.
+    // arm64-v8a = nearly every phone since ~2017, armeabi-v7a = older 32-bit phones, x86_64 = emulators and Chromebooks.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
             // Sideload builds are signed with the local debug key; a Play release would need its own keystore.
