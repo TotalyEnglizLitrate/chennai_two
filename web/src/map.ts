@@ -85,10 +85,10 @@ function recolourDark(style: StyleSpecification): StyleSpecification {
       paint["line-width"] = scaleWidth(paint["line-width"], DARK_MAJOR_ROAD_WIDTH);
     }
     if (layer.type === "symbol" && typeof paint["text-color"] === "string") {
-      paint["text-color"] = layer.id.startsWith("water")
-        ? DARK_WATER_TEXT
-        : /^(highway-name-path|highway-name-minor|highway-name-major|waterway_line_label|airport)$/.test(layer.id)
-          ? DARK_TEXT_SOFT
+      paint["text-color"] = /^(highway-name-path|highway-name-minor|highway-name-major|waterway_line_label|airport)$/.test(layer.id)
+        ? DARK_TEXT_SOFT // checked first: waterway_line_label also starts with "water"
+        : layer.id.startsWith("water")
+          ? DARK_WATER_TEXT
           : DARK_TEXT;
       paint["text-halo-color"] = DARK_HALO;
     }

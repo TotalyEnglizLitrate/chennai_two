@@ -17,6 +17,7 @@ class DarkStyleTest {
       {"id":"highway_motorway_inner","type":"line","paint":{"line-color":"#fff","line-width":5}},
       {"id":"place_label_city","type":"symbol","paint":{"text-color":"#333","text-halo-color":"#fff"}},
       {"id":"highway-name-minor","type":"symbol","paint":{"text-color":"#555"}},
+      {"id":"waterway_line_label","type":"symbol","paint":{"text-color":"#555"}},
       {"id":"water_name","type":"symbol","paint":{"text-color":"#555"}},
       {"id":"symbol_with_expr","type":"symbol","paint":{"text-color":["get","c"]}},
       {"id":"no_paint","type":"fill"}
@@ -49,6 +50,7 @@ class DarkStyleTest {
         val l = layers()
         assertEquals("#f2f5ff", l["place_label_city"]!!.paint("text-color")!!.jsonPrimitive.content)
         assertEquals("#bcc4e6", l["highway-name-minor"]!!.paint("text-color")!!.jsonPrimitive.content)
+        assertEquals("#bcc4e6", l["waterway_line_label"]!!.paint("text-color")!!.jsonPrimitive.content)
         assertEquals("#8fb4ff", l["water_name"]!!.paint("text-color")!!.jsonPrimitive.content)
         assertEquals("rgba(15,16,22,0.9)", l["place_label_city"]!!.paint("text-halo-color")!!.jsonPrimitive.content)
     }

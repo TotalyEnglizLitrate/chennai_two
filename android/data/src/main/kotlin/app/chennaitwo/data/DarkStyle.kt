@@ -97,8 +97,8 @@ object DarkStyle {
             if (type == "symbol" && (paint["text-color"] as? JsonPrimitive)?.isString == true) {
                 paint["text-color"] = JsonPrimitive(
                     when {
+                        softLabel.matches(id) -> TEXT_SOFT // first: waterway_line_label also starts with "water"
                         id.startsWith("water") -> WATER_TEXT
-                        softLabel.matches(id) -> TEXT_SOFT
                         else -> TEXT
                     },
                 )
