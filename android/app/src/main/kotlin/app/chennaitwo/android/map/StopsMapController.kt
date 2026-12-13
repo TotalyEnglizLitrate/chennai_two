@@ -1,6 +1,12 @@
 package app.chennaitwo.android.map
 
 import android.graphics.PointF
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import app.chennaitwo.api.LiveRouteVehicle
+import app.chennaitwo.api.RouteDetails
 import app.chennaitwo.api.StopMasterEntry
 import app.chennaitwo.data.StopIndex
 import kotlinx.serialization.json.JsonArray
@@ -11,6 +17,7 @@ import kotlinx.serialization.json.put
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
@@ -18,11 +25,28 @@ import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.has
 import org.maplibre.android.style.expressions.Expression.not
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconRotate
+import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textOffset
+import org.maplibre.android.style.layers.PropertyFactory.textOptional
+import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.PropertyFactory.textField
 import org.maplibre.android.style.layers.PropertyFactory.textFont
 import org.maplibre.android.style.layers.PropertyFactory.textSize
@@ -45,7 +69,12 @@ class StopsMapController(
     private val map: MapLibreMap,
     private val index: StopIndex,
     private val onStopTapped: (StopMasterEntry?) -> Unit,
+    private val onVehicleTapped: (String) -> Unit = {},
 ) {
+    private var route: RouteDetails? = null
+    private var vehicles: List<LiveRouteVehicle> = emptyList()
+    private var stopsVisible = true
+
     private var modes: Set<String> = setOf("BUS", "METRO", "SUBWAY")
     private val byCode = index.stops.associateBy { it.cd }
 
@@ -65,15 +94,36 @@ class StopsMapController(
         map.getStyle { style -> style.getSourceAs<GeoJsonSource>(SOURCE)?.setGeoJson(featureCollection()) }
     }
 
+    /** Shows one route (line + its stops) and hides the all-stops backdrop; null brings the backdrop back. */
+    fun showRoute(route: RouteDetails?, fit: Boolean = true) {
+        this.route = route
+        stopsVisible = route == null
+        map.getStyle { style ->
+            applyRoute(style)
+            applyVisibility(style)
+        }
+        if (route != null && fit && route.stops.isNotEmpty()) {
+            val b = LatLngBounds.Builder()
+            route.stops.forEach { b.include(LatLng(it.lat, it.lon)) }
+            map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 120), 600)
+        }
+    }
+
+    fun showVehicles(vehicles: List<LiveRouteVehicle>) {
+        this.vehicles = vehicles
+        map.getStyle { applyVehicles(it) }
+    }
+
     fun flyTo(stop: StopMasterEntry, zoom: Double = 16.0) {
         map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(stop.lt, stop.ln)).zoom(zoom).build()), 600)
     }
 
     private fun onTap(point: PointF) {
-        val hits = map.queryRenderedFeatures(point, CLUSTERS, STOPS)
+        val hits = map.queryRenderedFeatures(point, LIVE, CLUSTERS, STOPS, ROUTE_STOPS)
         val feature = hits.firstOrNull()
         when {
             feature == null -> onStopTapped(null)
+            feature.hasProperty("n") -> onVehicleTapped(feature.getStringProperty("n"))
             feature.hasProperty("point_count") -> {
                 val ll = map.projection.fromScreenLocation(point)
                 map.animateCamera(CameraUpdateFactory.newLatLngZoom(ll, map.cameraPosition.zoom + 2), 400)
@@ -94,6 +144,60 @@ class StopsMapController(
             }
         }
         return JsonObject(mapOf("type" to JsonPrimitive("FeatureCollection"), "features" to JsonArray(features))).toString()
+    }
+
+    private fun lineFeature(r: RouteDetails): String {
+        val coords = r.stops.sortedBy { it.sequenceNum }.map { JsonArray(listOf(JsonPrimitive(it.lon), JsonPrimitive(it.lat))) }
+        return JsonObject(mapOf(
+            "type" to JsonPrimitive("Feature"),
+            "geometry" to JsonObject(mapOf("type" to JsonPrimitive("LineString"), "coordinates" to JsonArray(coords))),
+            "properties" to JsonObject(emptyMap()),
+        )).toString()
+    }
+
+    private fun pointCollection(points: List<Triple<Double, Double, Map<String, JsonPrimitive>>>): String =
+        JsonObject(mapOf(
+            "type" to JsonPrimitive("FeatureCollection"),
+            "features" to JsonArray(points.map { (lat, lon, props) ->
+                JsonObject(mapOf(
+                    "type" to JsonPrimitive("Feature"),
+                    "geometry" to JsonObject(mapOf("type" to JsonPrimitive("Point"), "coordinates" to JsonArray(listOf(JsonPrimitive(lon), JsonPrimitive(lat))))),
+                    "properties" to JsonObject(props),
+                ))
+            }),
+        )).toString()
+
+    private fun applyRoute(style: Style) {
+        val r = route
+        style.getSourceAs<GeoJsonSource>(ROUTE_LINE_SRC)?.setGeoJson(if (r == null) EMPTY else lineFeature(r))
+        style.getSourceAs<GeoJsonSource>(ROUTE_STOPS_SRC)?.setGeoJson(
+            if (r == null) EMPTY else pointCollection(r.stops.map { Triple(it.lat, it.lon, mapOf("cd" to JsonPrimitive(it.code))) }),
+        )
+    }
+
+    private fun applyVehicles(style: Style) {
+        style.getSourceAs<GeoJsonSource>(LIVE_SRC)?.setGeoJson(
+            pointCollection(vehicles.mapNotNull { v ->
+                v.position?.let { Triple(it.lat, it.lon, mapOf("n" to JsonPrimitive(v.number), "bearing" to JsonPrimitive(v.bearing))) }
+            }),
+        )
+    }
+
+    private fun applyVisibility(style: Style) {
+        val v = if (stopsVisible) Property.VISIBLE else Property.NONE
+        listOf(CLUSTERS, CLUSTER_COUNT, STOPS).forEach { style.getLayer(it)?.setProperties(visibility(v)) }
+    }
+
+    private fun arrowBitmap(): Bitmap {
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val path = Path().apply { moveTo(size / 2f, 4f); lineTo(size - 10f, size - 8f); lineTo(size / 2f, size - 20f); lineTo(10f, size - 8f); close() }
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#3d59a1") })
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 4f; strokeJoin = Paint.Join.ROUND
+        })
+        return bmp
     }
 
     private fun install(style: Style) {
@@ -137,9 +241,61 @@ class StopsMapController(
                     Expression.stop(11, 3f), Expression.stop(16, 7f))),
             ),
         )
+        installRouteAndLive(style)
+    }
+
+    private fun installRouteAndLive(style: Style) {
+        style.addImage(ARROW, arrowBitmap())
+        style.addSource(GeoJsonSource(ROUTE_LINE_SRC, EMPTY))
+        style.addSource(GeoJsonSource(ROUTE_STOPS_SRC, EMPTY))
+        style.addSource(GeoJsonSource(LIVE_SRC, EMPTY))
+        // The route sits under the stop dots, the buses over everything.
+        style.addLayerBelow(
+            LineLayer(ROUTE_LINE, ROUTE_LINE_SRC).withProperties(
+                lineColor(Expression.color(android.graphics.Color.parseColor("#7aa2f7"))),
+                lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+            ),
+            CLUSTERS,
+        )
+        style.addLayer(
+            CircleLayer(ROUTE_STOPS, ROUTE_STOPS_SRC).withProperties(
+                circleColor(Expression.color(android.graphics.Color.WHITE)),
+                circleStrokeColor(Expression.color(android.graphics.Color.parseColor("#3d59a1"))),
+                circleStrokeWidth(2f),
+                circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 2.5f), Expression.stop(16, 6f))),
+            ),
+        )
+        style.addLayer(
+            SymbolLayer(LIVE, LIVE_SRC).withProperties(
+                iconImage(ARROW),
+                iconRotate(get("bearing")),
+                iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                iconAllowOverlap(true), iconIgnorePlacement(true),
+                iconSize(0.7f),
+                textField(get("n")),
+                textFont(arrayOf("Noto Sans Regular")),
+                textSize(11f),
+                textOffset(arrayOf(0f, 1.6f)),
+                textColor(Expression.color(android.graphics.Color.parseColor("#1a1b26"))),
+                textHaloColor(Expression.color(android.graphics.Color.WHITE)),
+                textHaloWidth(1.5f),
+                textOptional(true),
+            ),
+        )
+        applyRoute(style)
+        applyVehicles(style)
+        applyVisibility(style)
     }
 
     private companion object {
+        const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
+        const val ARROW = "bus-arrow"
+        const val ROUTE_LINE_SRC = "route-line-src"
+        const val ROUTE_STOPS_SRC = "route-stops-src"
+        const val LIVE_SRC = "live-src"
+        const val ROUTE_LINE = "route-line"
+        const val ROUTE_STOPS = "route-stops"
+        const val LIVE = "live-buses"
         const val SOURCE = "stops"
         const val CLUSTERS = "stops-clusters"
         const val CLUSTER_COUNT = "stops-cluster-count"
