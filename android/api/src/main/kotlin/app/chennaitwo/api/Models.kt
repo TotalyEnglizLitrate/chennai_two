@@ -429,25 +429,6 @@ data class BookedLeg(
 )
 
 @Serializable
-data class MtcQr(
-    val bookingId: String = "",
-    val isRoundTrip: Boolean = false,
-    val ticketData: List<String> = emptyList(),
-)
-
-/** The ticket QR content (probably the whole object is encoded). A credential. */
-@Serializable
-data class UnifiedQR(
-    val type: String = "",
-    val version: String = "",
-    val txnId: String = "",
-    val createdAt: String = "",
-    @SerialName("CMRL") val cmrl: List<JsonElement> = emptyList(), // metro
-    @SerialName("CRIS") val cris: List<JsonElement> = emptyList(), // suburban rail
-    @SerialName("MTC") val mtc: List<MtcQr> = emptyList(), // bus
-)
-
-@Serializable
 data class BookedJourney(
     val journeyId: String,
     /** Seen: "INPROGRESS", "EXPIRED". */
@@ -456,7 +437,13 @@ data class BookedJourney(
     val startTime: String? = null,
     val endTime: String? = null,
     val legs: List<BookedLeg> = emptyList(),
-    val unifiedQR: UnifiedQR? = null,
+    /**
+     * The ticket QR content, kept as the raw JSON the server sent: the whole object is probably what the
+     * app encodes, so it must not be re-encoded through a model that could drop unknown fields.
+     * `{type, version, txnId, createdAt, CMRL: [], CRIS: [], MTC: [{bookingId, isRoundTrip, ticketData: []}]}`.
+     * A credential: never log or persist it.
+     */
+    val unifiedQR: JsonElement? = null,
 )
 
 @Serializable
@@ -479,7 +466,8 @@ data class JourneyInfo(
     val totalFare: Money? = null,
     /** "Success" on a successful activation. */
     val result: String? = null,
-    val unifiedQR: UnifiedQR? = null,
+    /** Raw, as in [BookedJourney.unifiedQR]. It changes on activation: always render a fresh one. */
+    val unifiedQR: JsonElement? = null,
 )
 
 // --- auth ---
