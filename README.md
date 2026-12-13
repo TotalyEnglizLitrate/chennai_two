@@ -1,11 +1,13 @@
 # Chennai Two
 
-An unofficial, fast web client for the Chennai One (CUMTA/MTC) transit app, built on
-a reverse-engineered API. The landing page is a map of every bus, metro and train
+An unofficial, fast client for the Chennai One (CUMTA/MTC) transit app, built on
+a reverse-engineered API. It comes as a web app and a native Android app with the same
+features and look. The landing page is a map of every bus, metro and train
 stop; logging in unlocks the rest.
 
 - **Live buses**: track a bus number on the map, with a direction/branch picker
-  when one number covers several routes.
+  when one number covers several routes. Hover (web) or tap (Android) a bus for its
+  type, seats, how fresh its position is and its next stops, and track just that bus.
 - **Search**: stop-to-stop (with autocomplete over ~8,000 stops) and draggable
   A/B pins. Every candidate route is overlaid at once, and pin search falls back
   to journeys with transfers.
@@ -13,7 +15,9 @@ stop; logging in unlocks the rest.
   multi-leg journeys (bus + metro, metro capped at 5 tickets) priced per leg, then paid on the hosted
   payment page.
 - **My tickets**: active and past tickets, one QR per journey, and per-bus-leg
-  activation.
+  activation from a list of the live buses that fit the ticket (on Android; the web
+  takes a typed bus number). Once a leg is activated, a switch tracks that bus alone
+  on the map.
 - **UI**: Tokyo Night light/dark themes, an optional map theme follow/pin button,
   and a draggable bottom sheet on phones. The basemap is
   [OpenFreeMap](https://openfreemap.org/) vector tiles (MapLibre GL inside Leaflet).
@@ -26,6 +30,7 @@ are skipped rather than sent half-formed. See `STACK.md`.
 | --- | --- |
 | `sdk/` | TypeScript API client |
 | `web/` | The web app (Vite + Leaflet + MapLibre) |
+| `android/` | The native Android app (Kotlin, Jetpack Compose, MapLibre Native, Ktor): `:api` client, `:data` logic, `:app` UI |
 | `deploy/` | Self-hosting: nginx config and notes |
 | `nix/` | NixOS module and package for serving the site behind nginx |
 | `openapi.json`, `scripts/` | The recovered API spec and the tooling that builds it (including `build_stops.py`, which bundles `web/public/stops.json`) |
@@ -33,6 +38,29 @@ are skipped rather than sent half-formed. See `STACK.md`.
 
     nix develop .#web
     cd sdk && npm install && npm run build && cd ../web && npm install && npm run dev
+
+### Android
+
+Native Kotlin, minSdk 23 (Android 6.0), always on the latest library versions. The
+`:api` and `:data` modules are plain JVM with offline tests (no live API calls). The map is
+cached for offline use around Chennai. Payment opens the hosted page in a Chrome Custom Tab;
+train legs are skipped, as on the web.
+
+    nix develop .#android
+    cd android
+    gradle :api:test :data:test      # offline tests
+    gradle :app:assembleDebug        # debug APK
+    gradle :app:assembleRelease      # one signed APK per architecture
+
+Release builds are one APK per CPU architecture (`arm64-v8a` for nearly every phone,
+`armeabi-v7a`, `x86_64`), signed with a private key from `android/keystore.properties`
+(git-ignored, along with `release.keystore`; without them the build falls back to the debug
+key). Android won't update an app across different signing keys, so keep the key backed up.
+
+**Releases:** pushing a `v*` tag from `master` runs `.github/workflows/release.yml`,
+which tests, builds the signed APKs and publishes them as a GitHub release. It needs the
+repo secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`.
 
 Booking charges real money to your Chennai One account. A first-visit notice
 explains that the site is a demo instance; everyone's token and OTP pass
