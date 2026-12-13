@@ -128,7 +128,7 @@ private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit,
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             BarButton("Map ${themeGlyph(mapTheme)}", onMapTheme)
-            BarButton(if (appDark) "☀" else "☾", onAppTheme)
+            BarButton(if (appDark) "☾" else "☀", onAppTheme)
             BarButton("Log out", onLogout)
         }
     }
