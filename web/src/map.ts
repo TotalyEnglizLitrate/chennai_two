@@ -2,7 +2,12 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
-import type { StyleSpecification } from "maplibre-gl";
+import { setWorkerUrl, type StyleSpecification } from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+
+// MapLibre finds its web worker by resolving "./maplibre-gl-worker.mjs" next to its own module. Once bundled
+// into /assets/index-*.js that file doesn't exist there (blank map in production), so hand it the emitted URL.
+setWorkerUrl(workerUrl);
 import type { LatLon, RouteStop, StopMasterEntry, VehicleMode } from "@chennai-one/sdk";
 
 // Common shape for both vehicle sources (nearbyDrivers, routeServiceability).
