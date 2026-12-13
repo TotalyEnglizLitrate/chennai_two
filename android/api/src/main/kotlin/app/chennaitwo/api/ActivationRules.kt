@@ -7,9 +7,9 @@ import java.time.Instant
  * Client-side validity for ticket activation, so invalid buses are never offered or sent.
  *
  * Activation is irreversible, and the backend only checks the vehicle against the leg's route and
- * service tier (400 VEHICLE_SERVICE_TIER_UNSERVICEABLE otherwise). The set of tiers it accepts for a
- * ticket isn't exposed anywhere we've captured, so [acceptedTiers] is seeded from observations only:
- * unknown combinations are treated as invalid. If that proves too strict, widen the table.
+ * service tier (400 VEHICLE_SERVICE_TIER_UNSERVICEABLE otherwise). The accepted set isn't exposed
+ * by the API, so it is modelled as the tier ranking in [acceptsTier]; anything outside it is
+ * treated as invalid.
  */
 object ActivationRules {
     /** Positions older than this are hidden: the bus is probably not where it says. */
@@ -19,21 +19,21 @@ object ActivationRules {
     private fun norm(tier: String?): String = tier.orEmpty().filter { it.isLetterOrDigit() }.uppercase()
 
     /**
-     * Observed: a matching tier works; ORDINARY tickets also take NON AC buses; an EXECUTIVE bus on
-     * an ORDINARY ticket is rejected.
+     * Tiers are ranked and a bus of an equal or higher tier honours a ticket for a lower one:
+     * AC takes AC, Delux (EXECUTIVE) and Ordinary tickets; Delux takes Delux and Ordinary;
+     * Ordinary (and NON AC, the same rank) takes Ordinary only. Tiers outside this list are
+     * only accepted on an exact match.
      */
-    private val acceptedTiers: Map<String, Set<String>> = mapOf(
-        "ORDINARY" to setOf("ORDINARY", "NONAC"),
-        "NONAC" to setOf("NONAC", "ORDINARY"),
-        "EXECUTIVE" to setOf("EXECUTIVE"),
-        "AC" to setOf("AC"),
-    )
+    private val rank: Map<String, Int> = mapOf("ORDINARY" to 0, "NONAC" to 0, "EXECUTIVE" to 1, "AC" to 2)
 
     /** Null [ticketTier] (not reported for this leg) can't be checked, so only the route is enforced. */
     fun acceptsTier(ticketTier: String?, vehicleTier: String?): Boolean {
         if (ticketTier.isNullOrBlank()) return true
-        val accepted = acceptedTiers[norm(ticketTier)] ?: return norm(vehicleTier) == norm(ticketTier)
-        return norm(vehicleTier) in accepted
+        val ticket = norm(ticketTier)
+        val vehicle = norm(vehicleTier)
+        val t = rank[ticket]
+        val v = rank[vehicle]
+        return if (t != null && v != null) v >= t else vehicle == ticket
     }
 
     data class Candidate(

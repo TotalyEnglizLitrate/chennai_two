@@ -25,16 +25,27 @@ class ActivationRulesTest {
     )
 
     @Test
-    fun tierRules() {
-        assertTrue(ActivationRules.acceptsTier("ORDINARY", "ORDINARY"))
-        assertTrue(ActivationRules.acceptsTier("ORDINARY", "NON AC"))
-        assertTrue(ActivationRules.acceptsTier("ORDINARY", "NON_AC"))
-        assertFalse(ActivationRules.acceptsTier("ORDINARY", "EXECUTIVE"))
+    fun higherTiersWorkOnLowerTickets() {
+        // Ordinary ticket: any bus
+        for (bus in listOf("ORDINARY", "NON AC", "NON_AC", "EXECUTIVE", "AC")) assertTrue(ActivationRules.acceptsTier("ORDINARY", bus), bus)
+        // Delux ticket: Delux or AC
+        assertTrue(ActivationRules.acceptsTier("EXECUTIVE", "EXECUTIVE"))
+        assertTrue(ActivationRules.acceptsTier("EXECUTIVE", "AC"))
+        assertFalse(ActivationRules.acceptsTier("EXECUTIVE", "ORDINARY"))
+        assertFalse(ActivationRules.acceptsTier("EXECUTIVE", "NON AC"))
+        // AC ticket: AC only
+        assertTrue(ActivationRules.acceptsTier("AC", "AC"))
+        assertFalse(ActivationRules.acceptsTier("AC", "EXECUTIVE"))
         assertFalse(ActivationRules.acceptsTier("AC", "ORDINARY"))
+    }
+
+    @Test
+    fun unknownAndMissingTiers() {
         assertFalse(ActivationRules.acceptsTier("ORDINARY", null))
         assertTrue(ActivationRules.acceptsTier(null, "EXECUTIVE")) // unknown ticket tier: route only
         assertTrue(ActivationRules.acceptsTier("SOMETHING_NEW", "SOMETHING_NEW"))
-        assertFalse(ActivationRules.acceptsTier("SOMETHING_NEW", "ORDINARY"))
+        assertFalse(ActivationRules.acceptsTier("SOMETHING_NEW", "AC"))
+        assertFalse(ActivationRules.acceptsTier("AC", "SOMETHING_NEW"))
     }
 
     @Test
@@ -42,14 +53,14 @@ class ActivationRulesTest {
         val live = listOf(
             bus("J3", etaAtBoarding = 900),
             bus("J1", etaAtBoarding = 120),
-            bus("X9", tier = "EXECUTIVE", etaAtBoarding = 10), // wrong tier
+            bus("X9", tier = "EXECUTIVE", etaAtBoarding = 10), // higher tier: fine for an Ordinary ticket
             bus("OLD", at = "2026-12-13T09:50:00Z"), // stale position
             bus("LATER", upcoming = true, etaAtBoarding = 5),
             bus("J1", etaAtBoarding = 120), // duplicate
             bus("NOETA"),
         )
         val got = ActivationRules.candidates(live, "ORDINARY", "S1", now).map { it.number }
-        assertEquals(listOf("J1", "J3", "NOETA", "LATER"), got)
+        assertEquals(listOf("X9", "J1", "J3", "NOETA", "LATER"), got)
     }
 
     @Test
@@ -70,9 +81,9 @@ class ActivationRulesTest {
 
     @Test
     fun resolveRejectsAnythingNotViable() {
-        val c = ActivationRules.candidates(listOf(bus("J1181"), bus("X9", tier = "EXECUTIVE")), "ORDINARY", null, now)
+        val c = ActivationRules.candidates(listOf(bus("J1181", tier = "AC"), bus("X9", tier = "ORDINARY")), "AC", null, now)
         assertEquals("J1181", ActivationRules.resolve(c, "j-1181")?.number)
-        assertNull(ActivationRules.resolve(c, "X9"))
+        assertNull(ActivationRules.resolve(c, "X9")) // an Ordinary bus can't take an AC ticket
         assertNull(ActivationRules.resolve(c, "NOPE"))
     }
 }
