@@ -11,6 +11,7 @@ datastore = "1.1.7"
 desugar = "2.1.5"
 maplibre = "13.8.0"
 browser = "1.10.0"
+zxing = "3.5.4"
 
 [libraries]
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -28,6 +29,7 @@ androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling
 androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }

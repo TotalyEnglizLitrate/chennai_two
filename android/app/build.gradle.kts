@@ -79,4 +79,5 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.maplibre)
     implementation(libs.androidx.browser)
+    implementation(libs.zxing.core)
 }
