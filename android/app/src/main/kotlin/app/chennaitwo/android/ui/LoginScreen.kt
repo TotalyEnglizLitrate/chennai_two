@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.sp
 fun LoginScreen(vm: LoginViewModel) {
     val ui by vm.ui.collectAsState()
     val t = LocalTokens.current
+    var showAbout by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (showAbout) AboutDialog { showAbout = false }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         Row(
             Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
@@ -38,7 +41,8 @@ fun LoginScreen(vm: LoginViewModel) {
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             BrandMark()
-            Text("Chennai Two", style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
+            Text("Chennai Two", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp))
+            LinkButton("About", { showAbout = true })
         }
         Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp), Alignment.TopCenter) {
             Section(null, Modifier.widthIn(max = 420.dp).padding(top = 24.dp)) {

@@ -117,7 +117,7 @@ private fun BarButton(text: String, onClick: () -> Unit, description: String? = 
 
 /** The website's header: logo, name, the two theme buttons and Log out. */
 @Composable
-private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onLogout: () -> Unit) {
+private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onAbout: () -> Unit, onLogout: () -> Unit) {
     val t = LocalTokens.current
     Row(
         Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().height(52.dp).padding(horizontal = 12.dp),
@@ -129,6 +129,7 @@ private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit,
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             BarButton("Map ${themeGlyph(mapTheme)}", onMapTheme)
             BarButton(if (appDark) "☾" else "☀", onAppTheme)
+            BarButton("ⓘ", onAbout)
             BarButton("Log out", onLogout)
         }
     }
@@ -170,6 +171,8 @@ fun MapScreen(
     var arming by remember { mutableStateOf<Pin?>(null) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.PLAN) }
     var sheet by rememberSaveable { mutableStateOf(Sheet.HALF) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    if (showAbout) app.chennaitwo.android.ui.AboutDialog { showAbout = false }
     // The map follows its own theme button; "system" means the app's current light/dark.
     val dark = theme.isDark(appDark)
 
@@ -276,7 +279,7 @@ fun MapScreen(
 
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, onLogout)
+        TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showAbout = true }, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
             if (focus == Focus.BUS) tui.selectedVehicle?.let { v ->
