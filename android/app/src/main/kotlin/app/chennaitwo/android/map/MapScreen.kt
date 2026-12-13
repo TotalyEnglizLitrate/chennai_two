@@ -9,6 +9,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.ui.graphics.Color
+import app.chennaitwo.api.LatLon
+import app.chennaitwo.api.StopMasterEntry
+import app.chennaitwo.api.VehicleMode
+import app.chennaitwo.data.OverlayColors
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,6 +61,8 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 private val CHENNAI = LatLng(13.0827, 80.2707)
+private enum class SearchTab { STOPS, BUS, TRIP }
+
 private const val TRACK_COLOUR = "#7aa2f7"
 
 /** The highest refresh rate the display supports, never below 60. */
@@ -84,7 +94,7 @@ private fun OfflineStatusLine(status: OfflineStatus, onDownload: () -> Unit) {
 }
 
 @Composable
-fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
+fun MapScreen(vm: MapViewModel, track: TrackViewModel, trip: TripViewModel) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val index by vm.index.collectAsState()
@@ -95,7 +105,9 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
     val results by vm.results.collectAsState()
     val offline by vm.offlineStatus.collectAsState()
     val tui by track.ui.collectAsState()
-    var searchBus by remember { mutableStateOf(false) }
+    val tripUi by trip.ui.collectAsState()
+    var tab by remember { mutableStateOf(SearchTab.STOPS) }
+    var arming by remember { mutableStateOf<Pin?>(null) }
     val systemDark = isSystemInDarkTheme()
     val dark = theme.isDark(systemDark)
 
@@ -132,7 +144,13 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
         val idx = index ?: return@LaunchedEffect
         mapView.getMapAsync { map ->
             map.cameraPosition = CameraPosition.Builder().target(CHENNAI).zoom(11.0).build()
-            controller = StopsMapController(map, idx, onStopTapped = vm::select, onVehicleTapped = track::onVehicleTapped)
+            controller = StopsMapController(map, idx, onStopTapped = vm::select, onVehicleTapped = track::onVehicleTapped).also { c ->
+                c.enablePinDragging(mapView)
+                c.onPinsChanged = { a, b ->
+                    arming = null
+                    trip.onPins(a?.let { LatLon(it.latitude, it.longitude) }, b?.let { LatLon(it.latitude, it.longitude) })
+                }
+            }
         }
     }
 
@@ -148,10 +166,27 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
     // Bus tracking: the route master loads once, the route and buses follow the view model,
     // and polling runs only while the screen is visible (one routeServiceability call per 5 s).
     LaunchedEffect(Unit) { track.start() }
-    LaunchedEffect(controller, tui.route) { controller?.showRoutes(listOfNotNull(tui.route?.let { OverlayRoute(it, TRACK_COLOUR) })) }
-    LaunchedEffect(controller, tui.vehicles) { controller?.showVehicles(tui.vehicles) }
-    LaunchedEffect(tui.selectedCode) {
-        val code = tui.selectedCode ?: return@LaunchedEffect
+    // Each tab shows its own thing on the map: nothing, the tracked route, or the trip's routes and pins.
+    LaunchedEffect(controller, tab, tui.route, tripUi.outcome) {
+        val routes = when (tab) {
+            SearchTab.STOPS -> emptyList()
+            SearchTab.BUS -> listOfNotNull(tui.route?.let { OverlayRoute(it, TRACK_COLOUR) })
+            SearchTab.TRIP -> tripUi.outcome?.let { out ->
+                out.routes.mapIndexed { i, r -> OverlayRoute(r, OverlayColors.colorFor(r, i, out.mode)) }
+            }.orEmpty()
+        }
+        controller?.showRoutes(routes)
+    }
+    LaunchedEffect(controller, tab, tui.vehicles) { controller?.showVehicles(if (tab == SearchTab.BUS) tui.vehicles else emptyList()) }
+    LaunchedEffect(controller, tab, tripUi.pinA, tripUi.pinB) {
+        val onTrip = tab == SearchTab.TRIP
+        controller?.setPins(
+            tripUi.pinA?.takeIf { onTrip }?.let { LatLng(it.lat, it.lon) },
+            tripUi.pinB?.takeIf { onTrip }?.let { LatLng(it.lat, it.lon) },
+        )
+    }
+    LaunchedEffect(tui.selectedCode, tab == SearchTab.BUS) {
+        val code = tui.selectedCode?.takeIf { tab == SearchTab.BUS } ?: return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { track.live(code).collect(track::onLive) }
     }
 
@@ -160,10 +195,11 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
 
         Column(Modifier.safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !searchBus, onClick = { searchBus = false }, label = { Text("Stops") })
-                FilterChip(selected = searchBus, onClick = { searchBus = true }, label = { Text("Bus number") })
+                FilterChip(selected = tab == SearchTab.STOPS, onClick = { tab = SearchTab.STOPS }, label = { Text("Stops") })
+                FilterChip(selected = tab == SearchTab.BUS, onClick = { tab = SearchTab.BUS }, label = { Text("Bus number") })
+                FilterChip(selected = tab == SearchTab.TRIP, onClick = { tab = SearchTab.TRIP }, label = { Text("Trip") })
             }
-            if (!searchBus) {
+            if (tab == SearchTab.STOPS) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = vm::setQuery,
@@ -183,7 +219,7 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
                         }
                     }
                 }
-            } else {
+            } else if (tab == SearchTab.BUS) {
                 OutlinedTextField(
                     value = tui.query,
                     onValueChange = track::setQuery,
@@ -225,6 +261,13 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
                     )
                 }
                 if (tui.route != null) TextButton(onClick = track::clear) { Text("Clear route") }
+            } else {
+                TripPanel(
+                    ui = tripUi,
+                    arming = arming,
+                    onArm = { pin -> arming = pin; controller?.arm(pin) },
+                    trip = trip,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
@@ -241,7 +284,85 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
                     Text(stop.nm, style = MaterialTheme.typography.titleMedium)
                     stop.pf?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     stop.ad?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = { vm.select(null) }) { Text("Close") }
+                    Row {
+                        TextButton(onClick = { trip.fromMapStop(stop, asOrigin = true); tab = SearchTab.TRIP; vm.select(null) }) { Text("From here") }
+                        TextButton(onClick = { trip.fromMapStop(stop, asOrigin = false); tab = SearchTab.TRIP; vm.select(null) }) { Text("To here") }
+                        TextButton(onClick = { vm.select(null) }) { Text("Close") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripPanel(ui: TripUi, arming: Pin?, onArm: (Pin?) -> Unit, trip: TripViewModel) {
+    val surface = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(VehicleMode.BUS to "Bus", VehicleMode.METRO to "Metro", VehicleMode.SUBWAY to "Train").forEach { (m, label) ->
+            FilterChip(selected = ui.mode == m, onClick = { trip.setMode(m) }, label = { Text(label) })
+        }
+    }
+    StopField("From", ui.originQuery, ui.originSuggestions, trip::setOriginQuery, trip::pickOrigin, surface)
+    StopField("To", ui.destinationQuery, ui.destinationSuggestions, trip::setDestinationQuery, trip::pickDestination, surface)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = trip::findStops, enabled = ui.canFindStops) { Text("Find routes") }
+        if (ui.mode == VehicleMode.BUS) {
+            TextButton(onClick = { onArm(if (arming == Pin.A) null else Pin.A) }) { Text(if (ui.pinA == null) "Pin A" else "Move A") }
+            TextButton(onClick = { onArm(if (arming == Pin.B) null else Pin.B) }) { Text(if (ui.pinB == null) "Pin B" else "Move B") }
+        }
+        TextButton(onClick = trip::clear) { Text("Clear") }
+    }
+    if (ui.mode == VehicleMode.BUS && (ui.pinA != null || ui.pinB != null || arming != null)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = trip::findPins, enabled = ui.canFindPins) { Text("Find routes between pins") }
+            arming?.let { Text("Tap the map to place pin ${it.label}", style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+    ui.status?.let {
+        Text(it, style = MaterialTheme.typography.labelMedium, modifier = surface.padding(8.dp))
+    }
+    ui.outcome?.let { out ->
+        if (out.routes.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                LazyColumn(Modifier.heightIn(max = 180.dp).padding(8.dp)) {
+                    itemsIndexed(out.routes, key = { _, r -> r.code }) { i, r ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                            Box(Modifier.size(14.dp).background(Color(android.graphics.Color.parseColor(OverlayColors.colorFor(r, i, out.mode))), MaterialTheme.shapes.extraSmall))
+                            Text("  ${r.shortName}: ${r.longName}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        if (out.journeys.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(8.dp)) {
+                    out.journeys.take(5).forEach { j ->
+                        val fare = if (j.totalMinFare == j.totalMaxFare) "₹${j.totalMinFare?.toInt()}" else "₹${j.totalMinFare?.toInt()}–${j.totalMaxFare?.toInt()}"
+                        Text("${j.modes.joinToString(" → ")} · ${j.duration / 60} min · $fare", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StopField(
+    label: String,
+    query: String,
+    suggestions: List<StopMasterEntry>,
+    onQuery: (String) -> Unit,
+    onPick: (StopMasterEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(value = query, onValueChange = onQuery, label = { Text(label) }, singleLine = true, modifier = modifier)
+    if (suggestions.isNotEmpty()) {
+        Card(Modifier.fillMaxWidth()) {
+            LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                items(suggestions, key = { it.cd }) { stop ->
+                    Text(stop.label, Modifier.fillMaxWidth().clickable { onPick(stop) }.padding(12.dp))
                 }
             }
         }

@@ -9,6 +9,7 @@ import app.chennaitwo.api.LiveRouteVehicle
 import app.chennaitwo.api.RouteDetails
 import app.chennaitwo.data.LiveBuses
 import app.chennaitwo.data.LiveUpdate
+import app.chennaitwo.data.RouteCatalog
 import app.chennaitwo.data.RouteMasterRepository
 import app.chennaitwo.data.RouteVariant
 import kotlinx.coroutines.CancellationException
@@ -36,13 +37,13 @@ data class TrackUi(
 /** Bus-number lookup, route loading and live tracking of one route at a time. */
 class TrackViewModel(
     private val client: ChennaiOneClient,
+    private val catalog: RouteCatalog,
     private val routeMaster: RouteMasterRepository,
     private val onAuthExpired: suspend () -> Unit,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(TrackUi())
     val ui: StateFlow<TrackUi> = _ui.asStateFlow()
 
-    private val routeCache = HashMap<String, RouteDetails>()
     private var loadJob: Job? = null
     private var startJob: Job? = null
 
@@ -89,7 +90,7 @@ class TrackViewModel(
         _ui.update { it.copy(selectedCode = code, vehicles = emptyList()) }
         loadJob = viewModelScope.launch {
             try {
-                val route = routeCache[code] ?: client.frfsRoute(code).also { routeCache[code] = it }
+                val route = catalog.route(code)
                 _ui.update { it.copy(route = route, status = "${route.shortName}: ${route.stops.size} stops.") }
             } catch (e: CancellationException) {
                 throw e
@@ -127,10 +128,10 @@ class TrackViewModel(
     }
 
     companion object {
-        fun factory(client: ChennaiOneClient, routeMaster: RouteMasterRepository, onAuthExpired: suspend () -> Unit) =
+        fun factory(client: ChennaiOneClient, catalog: RouteCatalog, routeMaster: RouteMasterRepository, onAuthExpired: suspend () -> Unit) =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = TrackViewModel(client, routeMaster, onAuthExpired) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = TrackViewModel(client, catalog, routeMaster, onAuthExpired) as T
             }
     }
 }

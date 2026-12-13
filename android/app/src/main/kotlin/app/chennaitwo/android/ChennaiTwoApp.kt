@@ -8,7 +8,9 @@ import app.chennaitwo.android.map.FileRouteMasterCache
 import app.chennaitwo.android.map.MapSettings
 import app.chennaitwo.android.map.OfflineMapManager
 import app.chennaitwo.data.AuthRepository
+import app.chennaitwo.data.RouteCatalog
 import app.chennaitwo.data.RouteMasterRepository
+import app.chennaitwo.data.RouteSearch
 import app.chennaitwo.data.StopIndex
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,8 @@ class ChennaiTwoApp : Application() {
     val mapSettings by lazy { MapSettings(this) }
     val basemapStyles by lazy { BasemapStyles(this, client) }
     val offlineMap by lazy { OfflineMapManager(this) }
+    val routeCatalog by lazy { RouteCatalog(client) }
+    val routeSearch by lazy { RouteSearch(client, routeCatalog) }
     val routeMaster by lazy { RouteMasterRepository(client, FileRouteMasterCache(File(filesDir, "route-master.json"))) }
 
     /** The bundled stop list (copied from web/public/stops.json at build time). Parsed off the main thread. */
