@@ -1,6 +1,10 @@
 package app.chennaitwo.android.map
 
 import android.graphics.PointF
+import android.view.MotionEvent
+import java.util.EnumMap
+import kotlin.math.hypot
+import org.maplibre.android.maps.MapView
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -46,6 +50,8 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.textColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
 import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
@@ -58,6 +64,15 @@ import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
+
+/** A route to draw and the colour of its line and stop rings. */
+data class OverlayRoute(val route: RouteDetails, val color: String)
+
+/** The two pins of a pin search. */
+enum class Pin(val label: String, val colour: String) {
+    A("A", "#2e7d32"),
+    B("B", "#c62828"),
+}
 
 /** Mode colours as on the web map: fill / outline picked to stay distinct on any tile colour. */
 object StopColours {
@@ -76,7 +91,10 @@ class StopsMapController(
     private val onStopTapped: (StopMasterEntry?) -> Unit,
     private val onVehicleTapped: (String) -> Unit = {},
 ) {
-    private var route: RouteDetails? = null
+    private var routes: List<OverlayRoute> = emptyList()
+    private val pins = EnumMap<Pin, LatLng>(Pin::class.java)
+    private var armed: Pin? = null
+    private var dragging: Pin? = null
     private val animator = VehicleAnimator()
     private var glide: ValueAnimator? = null
     private var lastPoses: List<VehiclePose> = emptyList()
@@ -87,7 +105,15 @@ class StopsMapController(
 
     init {
         map.addOnMapClickListener { latLng ->
-            onTap(map.projection.toScreenLocation(latLng))
+            val pin = armed
+            if (pin != null) {
+                // The next tap places the armed pin instead of selecting whatever is under it.
+                armed = null
+                setPin(pin, latLng)
+                onPinsChanged(pins[Pin.A], pins[Pin.B])
+            } else {
+                onTap(map.projection.toScreenLocation(latLng))
+            }
             true
         }
     }
@@ -101,18 +127,69 @@ class StopsMapController(
         map.getStyle { style -> style.getSourceAs<GeoJsonSource>(SOURCE)?.setGeoJson(featureCollection()) }
     }
 
-    /** Shows one route (line + its stops) and hides the all-stops backdrop; null brings the backdrop back. */
-    fun showRoute(route: RouteDetails?, fit: Boolean = true) {
-        this.route = route
-        stopsVisible = route == null
+    /** Shows routes (lines + their stops) and hides the all-stops backdrop; an empty list brings it back. */
+    fun showRoutes(routes: List<OverlayRoute>, fit: Boolean = true) {
+        this.routes = routes
+        stopsVisible = routes.isEmpty()
         map.getStyle { style ->
             applyRoute(style)
             applyVisibility(style)
         }
-        if (route != null && fit && route.stops.isNotEmpty()) {
+        val all = routes.flatMap { it.route.stops }
+        if (fit && all.isNotEmpty()) {
             val b = LatLngBounds.Builder()
-            route.stops.forEach { b.include(LatLng(it.lat, it.lon)) }
+            all.forEach { b.include(LatLng(it.lat, it.lon)) }
             map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 120), 600)
+        }
+    }
+
+    /** Called when a pin is placed or dropped on a new spot. */
+    var onPinsChanged: (a: LatLng?, b: LatLng?) -> Unit = { _, _ -> }
+
+    /** The next map tap places [pin] (null cancels). */
+    fun arm(pin: Pin?) {
+        armed = pin
+    }
+
+    /** Sets or removes pins from outside (clearing a search); does not call [onPinsChanged]. */
+    fun setPins(a: LatLng?, b: LatLng?) {
+        setPin(Pin.A, a)
+        setPin(Pin.B, b)
+    }
+
+    private fun setPin(pin: Pin, at: LatLng?) {
+        if (at == null) pins.remove(pin) else pins[pin] = at
+        map.getStyle { applyPins(it) }
+    }
+
+    /**
+     * Lets the rider drag a placed pin: a touch that starts on a pin moves it and is not passed to the map;
+     * any other touch pans and zooms as usual.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    fun enablePinDragging(view: MapView) {
+        val grab = 28f * view.resources.displayMetrics.density
+        view.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragging = pins.entries.minByOrNull { e ->
+                        val p = map.projection.toScreenLocation(e.value)
+                        hypot(p.x - ev.x, p.y - ev.y)
+                    }?.takeIf { e ->
+                        val p = map.projection.toScreenLocation(e.value)
+                        hypot(p.x - ev.x, p.y - ev.y) <= grab
+                    }?.key
+                    if (dragging != null) v.parent?.requestDisallowInterceptTouchEvent(true)
+                    dragging != null
+                }
+                MotionEvent.ACTION_MOVE -> dragging?.let { setPin(it, map.projection.fromScreenLocation(PointF(ev.x, ev.y))); true } ?: false
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging?.let {
+                    dragging = null
+                    onPinsChanged(pins[Pin.A], pins[Pin.B])
+                    true
+                } ?: false
+                else -> dragging != null
+            }
         }
     }
 
@@ -176,14 +253,18 @@ class StopsMapController(
         return JsonObject(mapOf("type" to JsonPrimitive("FeatureCollection"), "features" to JsonArray(features))).toString()
     }
 
-    private fun lineFeature(r: RouteDetails): String {
-        val coords = r.stops.sortedBy { it.sequenceNum }.map { JsonArray(listOf(JsonPrimitive(it.lon), JsonPrimitive(it.lat))) }
-        return JsonObject(mapOf(
-            "type" to JsonPrimitive("Feature"),
-            "geometry" to JsonObject(mapOf("type" to JsonPrimitive("LineString"), "coordinates" to JsonArray(coords))),
-            "properties" to JsonObject(emptyMap()),
+    private fun lineCollection(routes: List<OverlayRoute>): String =
+        JsonObject(mapOf(
+            "type" to JsonPrimitive("FeatureCollection"),
+            "features" to JsonArray(routes.map { o ->
+                val coords = o.route.stops.sortedBy { it.sequenceNum }.map { JsonArray(listOf(JsonPrimitive(it.lon), JsonPrimitive(it.lat))) }
+                JsonObject(mapOf(
+                    "type" to JsonPrimitive("Feature"),
+                    "geometry" to JsonObject(mapOf("type" to JsonPrimitive("LineString"), "coordinates" to JsonArray(coords))),
+                    "properties" to JsonObject(mapOf("color" to JsonPrimitive(o.color))),
+                ))
+            }),
         )).toString()
-    }
 
     private fun pointCollection(points: List<Triple<Double, Double, Map<String, JsonPrimitive>>>): String =
         JsonObject(mapOf(
@@ -198,10 +279,20 @@ class StopsMapController(
         )).toString()
 
     private fun applyRoute(style: Style) {
-        val r = route
-        style.getSourceAs<GeoJsonSource>(ROUTE_LINE_SRC)?.setGeoJson(if (r == null) EMPTY else lineFeature(r))
+        style.getSourceAs<GeoJsonSource>(ROUTE_LINE_SRC)?.setGeoJson(if (routes.isEmpty()) EMPTY else lineCollection(routes))
         style.getSourceAs<GeoJsonSource>(ROUTE_STOPS_SRC)?.setGeoJson(
-            if (r == null) EMPTY else pointCollection(r.stops.map { Triple(it.lat, it.lon, mapOf("cd" to JsonPrimitive(it.code))) }),
+            if (routes.isEmpty()) EMPTY
+            else pointCollection(routes.flatMap { o ->
+                o.route.stops.map { Triple(it.lat, it.lon, mapOf("cd" to JsonPrimitive(it.code), "color" to JsonPrimitive(o.color))) }
+            }),
+        )
+    }
+
+    private fun applyPins(style: Style) {
+        style.getSourceAs<GeoJsonSource>(PINS_SRC)?.setGeoJson(
+            pointCollection(pins.map { (pin, at) ->
+                Triple(at.latitude, at.longitude, mapOf("label" to JsonPrimitive(pin.label), "colour" to JsonPrimitive(pin.colour)))
+            }),
         )
     }
 
@@ -291,7 +382,7 @@ class StopsMapController(
         // The route sits under the stop dots, the buses over everything.
         style.addLayerBelow(
             LineLayer(ROUTE_LINE, ROUTE_LINE_SRC).withProperties(
-                lineColor(Expression.color(android.graphics.Color.parseColor("#7aa2f7"))),
+                lineColor(Expression.toColor(get("color"))),
                 lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
             ),
             CLUSTERS,
@@ -299,9 +390,28 @@ class StopsMapController(
         style.addLayer(
             CircleLayer(ROUTE_STOPS, ROUTE_STOPS_SRC).withProperties(
                 circleColor(Expression.color(android.graphics.Color.WHITE)),
-                circleStrokeColor(Expression.color(android.graphics.Color.parseColor("#3d59a1"))),
+                circleStrokeColor(Expression.toColor(get("color"))),
                 circleStrokeWidth(2f),
                 circleRadius(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(10, 2.5f), Expression.stop(16, 6f))),
+            ),
+        )
+        // A/B pins sit above the routes and below the buses.
+        style.addSource(GeoJsonSource(PINS_SRC, EMPTY))
+        style.addLayer(
+            CircleLayer(PINS, PINS_SRC).withProperties(
+                circleColor(Expression.toColor(get("colour"))),
+                circleStrokeColor(Expression.color(android.graphics.Color.WHITE)),
+                circleStrokeWidth(3f),
+                circleRadius(14f),
+            ),
+        )
+        style.addLayer(
+            SymbolLayer(PIN_LABELS, PINS_SRC).withProperties(
+                textField(get("label")),
+                textFont(arrayOf("Noto Sans Regular")),
+                textSize(14f),
+                textColor(Expression.color(android.graphics.Color.WHITE)),
+                textAllowOverlap(true), textIgnorePlacement(true),
             ),
         )
         style.addLayer(
@@ -322,6 +432,7 @@ class StopsMapController(
             ),
         )
         applyRoute(style)
+        applyPins(style)
         applyVehicles(style)
         applyVisibility(style)
     }
@@ -336,6 +447,9 @@ class StopsMapController(
         const val ROUTE_LINE = "route-line"
         const val ROUTE_STOPS = "route-stops"
         const val LIVE = "live-buses"
+        const val PINS_SRC = "pins-src"
+        const val PINS = "pins"
+        const val PIN_LABELS = "pin-labels"
         const val SOURCE = "stops"
         const val CLUSTERS = "stops-clusters"
         const val CLUSTER_COUNT = "stops-cluster-count"

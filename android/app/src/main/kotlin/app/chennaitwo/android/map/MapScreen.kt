@@ -53,6 +53,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 private val CHENNAI = LatLng(13.0827, 80.2707)
+private const val TRACK_COLOUR = "#7aa2f7"
 
 /** The highest refresh rate the display supports, never below 60. */
 private fun maxRefreshRate(context: Context): Int {
@@ -147,7 +148,7 @@ fun MapScreen(vm: MapViewModel, track: TrackViewModel) {
     // Bus tracking: the route master loads once, the route and buses follow the view model,
     // and polling runs only while the screen is visible (one routeServiceability call per 5 s).
     LaunchedEffect(Unit) { track.start() }
-    LaunchedEffect(controller, tui.route) { controller?.showRoute(tui.route) }
+    LaunchedEffect(controller, tui.route) { controller?.showRoutes(listOfNotNull(tui.route?.let { OverlayRoute(it, TRACK_COLOUR) })) }
     LaunchedEffect(controller, tui.vehicles) { controller?.showVehicles(tui.vehicles) }
     LaunchedEffect(tui.selectedCode) {
         val code = tui.selectedCode ?: return@LaunchedEffect
