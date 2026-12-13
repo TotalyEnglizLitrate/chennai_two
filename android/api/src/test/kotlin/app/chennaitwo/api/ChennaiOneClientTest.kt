@@ -74,6 +74,13 @@ class ChennaiOneClientTest {
     }
 
     @Test
+    fun retryAfterIsParsed() = runTest {
+        val r = Recorder { respond("slow", HttpStatusCode.TooManyRequests, headersOf(HttpHeaders.RetryAfter, "600")) }
+        val e = assertFailsWith<ApiException> { client(r).auth(AuthRequest("9", "+91")) }
+        assertEquals(600L, e.retryAfterSeconds)
+    }
+
+    @Test
     fun authIsNeverRetried() = runTest {
         val r = Recorder { json("""{"errorCode":"HITS_LIMIT"}""", HttpStatusCode.TooManyRequests) }
         assertFailsWith<ApiException> { client(r).auth(AuthRequest("9", "+91")) }

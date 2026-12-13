@@ -59,16 +59,16 @@ class ChennaiOneClient(
             if (body != null) setBody(TextContent(body, ContentType.Application.Json))
         }
         val text = res.bodyAsText()
-        if (!res.status.isSuccess()) throw apiError(res.status.value, text, res.status.description)
+        if (!res.status.isSuccess()) throw apiError(res.status.value, text, res.status.description, res.headers["retry-after"])
         return text
     }
 
-    private fun apiError(status: Int, text: String, fallback: String): ApiException {
+    private fun apiError(status: Int, text: String, fallback: String, retryAfter: String? = null): ApiException {
         // Some errors come back as plain text, not JSON.
         val obj = runCatching { ApiJson.parseToJsonElement(text).jsonObject }.getOrNull()
         val code = obj?.get("errorCode")?.jsonPrimitive?.contentOrNull
         val msg = obj?.get("errorMessage")?.jsonPrimitive?.contentOrNull
-        return ApiException(status, code, msg ?: text.ifBlank { fallback })
+        return ApiException(status, code, msg ?: text.ifBlank { fallback }, retryAfter?.trim()?.toLongOrNull())
     }
 
     private suspend inline fun <reified T> get(path: String): T =
