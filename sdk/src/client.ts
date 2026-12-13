@@ -1,3 +1,4 @@
+import { randomUUID } from "./uuid.js";
 import type {
   VehicleMode,
   AssetManifestResponse,
@@ -178,7 +179,7 @@ export class ChennaiOneClient {
         isReallocationEnabled: true,
         isSpecialLocation: false,
         stops: [],
-        sessionToken: crypto.randomUUID(),
+        sessionToken: randomUUID(),
         quotesUnifiedFlow: true,
       },
       fareProductType: "ONE_WAY",

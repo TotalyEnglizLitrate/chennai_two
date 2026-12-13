@@ -1,4 +1,4 @@
-import { ChennaiOneClient, ApiError, BUS_SERVICE_TIERS, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry, type VehicleMode } from "@chennai-one/sdk";
+import { ChennaiOneClient, randomUUID, ApiError, BUS_SERVICE_TIERS, type BookedJourney, type BookedLeg, type InitiatedJourney, type Journey, type FrfsQuote, type PinSearchBusLeg, type FrfsTicket, type RouteDetails, type StopMasterEntry, type VehicleMode } from "@chennai-one/sdk";
 import {
   createMap,
   LiveBusLayer,
@@ -129,7 +129,7 @@ function getDeviceToken(): string {
   const key = "chennai-one-web-device-token";
   let token = localStorage.getItem(key);
   if (!token) {
-    token = crypto.randomUUID();
+    token = randomUUID();
     localStorage.setItem(key, token);
   }
   return token;
