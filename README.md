@@ -2,7 +2,8 @@
 
 An unofficial, fast client for the Chennai One (CUMTA/MTC) transit app, built on
 a reverse-engineered API. It comes as a web app and a native Android app with the same
-features and look. The landing page is a map of every bus, metro and train
+features and look. The Android app is the recommended way to use it; the web app is an
+easy proof of concept and demo. The landing page is a map of every bus, metro and train
 stop; logging in unlocks the rest.
 
 - **Live buses**: track a bus number on the map, with a direction/branch picker
