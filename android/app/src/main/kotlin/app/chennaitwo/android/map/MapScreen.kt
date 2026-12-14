@@ -187,8 +187,12 @@ fun MapScreen(
     var locating by remember { mutableStateOf(false) }
     var located by remember { mutableStateOf(false) } // a first fix has been shown (and the camera moved to it)
     val toast = { msg: String -> android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show() }
+    var findingToast by remember { mutableStateOf<android.widget.Toast?>(null) }
     val startLocating = {
-        if (UserLocation.enabled(context)) { located = false; locating = true; toast("Finding your location…") }
+        if (UserLocation.enabled(context)) {
+            located = false; locating = true
+            findingToast = android.widget.Toast.makeText(context, "Finding your location…", android.widget.Toast.LENGTH_LONG).also { it.show() }
+        }
         else toast("Turn on location in your device settings to find where you are.")
     }
     val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -271,11 +275,11 @@ fun MapScreen(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             launch {
                 kotlinx.coroutines.delay(10_000)
-                if (!located) toast("Unable to get your location.")
+                if (!located) { findingToast?.cancel(); findingToast = null; toast("Unable to get your location.") }
             }
             UserLocation.fixes(context).collect { fix ->
                 c.setUserLocation(fix)
-                if (!located) { located = true; c.flyTo(fix.lat, fix.lon, 16.0) }
+                if (!located) { located = true; findingToast?.cancel(); findingToast = null; c.flyTo(fix.lat, fix.lon, 16.0) }
             }
         }
     }
