@@ -201,6 +201,102 @@ journey still books); buy a standalone train ticket in the official app instead.
 data for Subway (station codes, line colours, `frfs/route/<code>?vehicleType="SUBWAY"`) is
 otherwise fully supported — only the purchase step is blocked.
 
+#### CRIS UTS SDK internals (reverse-engineered; reference impl in `scripts/cris_uts.py`)
+
+Decompiling `in.org.cris.utsmasdk` (jadx) and its native backing library,
+`lib/*/libutsmasdk.so` (functionally identical on arm64-v8a and x86_64 — same 14 exported JNI
+methods, no logic differences), then calling those native methods directly (bypassing the SDK's
+own Java-side integrity gates — signature pinning, ADB/emulator/proxy checks — which the native
+library itself doesn't enforce: no `JNI_OnLoad`, no `__system_property_get`, no `/proc` reads, no
+package/signature introspection) pinned down the whole protocol:
+
+- Public surface (`in.org.cris.utsmasdk.api`): `UMSdk(UMSdkInit, UMClientAppType)` where
+  `UMClientAppType` is `DEV | UAT | PROD`; `launchUMSdkForBooking(context, UMClientRequestBooking,
+  token, onError, onSuccess)` plus `launchUMSdkForReinitialization`, `launchUMSdkForShowTicket`,
+  `launchUMSdkForQRCode`, and `resetSdkIfUnknownError`. The app's React Native bridge
+  (`com.mobility.integration.uts.UTSModule`) calls straight into this and passes the OTP-flow
+  token through as `accessToken`.
+- The real work is in a JNI shim, `internal.core.Click` (`a,b,c,e,f,g,h,i,j,k,l,m,n,stringFromJNI`).
+  `UMSdkService` posts an `ApiInput{mobileNo, appCode, data, deviceID}` to a dynamic `@Url`; no
+  host or crypto-primitive name is a plain string in the binary — both are reconstructed at
+  runtime by the native layer.
+- **Endpoints** (`Click.b(appType)`, deobfuscated at runtime): prod
+  `https://utsonmobile.indianrail.gov.in/sdkwsa/sdk/{init-sdk,gps-check}/`; uat
+  `https://utsonmobiletrng.indianrail.gov.in/offsdkws/sdk/...`; dev same host,
+  `/devsdkws/sdk/...`.
+- **The "signing" layer is plain XOR, fully cracked, not real cryptography.** `Click.g`
+  (`obfuscate(data, key)`) XORs each byte of `data` against a key cyclically; it transforms the
+  access token's parts after decryption — its output feeds the init-sdk `Authorization` salt and
+  the init request key material (the outgoing `ApiInput.data` itself is AES ciphertext, see the
+  flow below). The key is `createSalt()`: `ddMM` (today's date — proven
+  clock-derived by shifting the test device's date) + a fixed 5-byte constant (`deobfuscate32`'d
+  out of `.rodata`), 9 bytes total, repeating. The mobile/deviceID/appCode arguments are ignored.
+  So the request-signing key is guessable per day from public information alone — but see below,
+  it doesn't gate anything a caller could reach without a credential.
+- **The payload crypto is real AES**, not XOR: `Click.m()` reports `AES/CBC/PKCS5Padding` /
+  UTF-8, used (via `P.c`/`P.d`) to encrypt/decrypt the init-sdk and gps-check request/response
+  bodies. Key/iv material is derived from the SDK's own access token (see below), not from the
+  XOR constant.
+- **Token → key material (`Click.h`):** the `/cris/getSDKData` + `/cris/otp/generation` access
+  token is a hex blob laid out as `head(4B) || AES-CBC ciphertext || tail(4B)`; it decrypts with
+  a key of `mobile + '&' + <16-char .rodata constant> + appCode` (deviceID ignored) and an IV
+  built from the head/tail bytes, yielding `part0|part1|part2`. `part1` and `part2` are 48-char
+  strings (32-char AES-256 key + 16-char IV) used as the init-sdk request/response key material,
+  respectively; `part0` (XOR-encoded via `Click.g`) is the `Authorization` header salt for the
+  init-sdk call, and raw `part0` is the salt for the gps-check call.
+- **`Click.n(accuracy)`** looks like an anti-mock-location check: `false` under ~3 m reported
+  accuracy, `true` from 3 m up — spoofed/exact fixes tend to read near 0.
+- **Full flow**, minus obfuscation (`Qd/r.java`, `Qd/M.java`, `Qd/C1166j.java`): decrypt the
+  token → split on `|` → `Authorization: mobile|deviceID|appCode|g(part0)`, body =
+  AES-encrypt(initRequestJson, `g(part1)[:32]`, `g(part1)[32:]`) → POST init-sdk → response body
+  decrypts with raw `part2[:32]/[32:]` into `{req, resp, ...}` → gps-check POST with
+  `Authorization: mobile|deviceID|appCode|part0` (raw this time) and body AES-encrypted with
+  `req`/decrypted with `resp`. Both responses are gated on an envelope check
+  (`respCode == 0 && respMessage == "success"`) before anything else runs, and the init
+  response is additionally checked against the locally held credential and the app's own
+  package name before the SDK proceeds.
+
+- **Transport layer is weaker than the app-level gate suggests** (`Sd/f.java`,
+  `defpackage/{a,d}.java`, the app's `network_security_config.xml`): on Android ≥ 11
+  (`SDK_INT >= 30`) the CRIS leg runs on a stock `OkHttpClient` — system trust store, **no
+  certificate pinning**; only pre-11 devices pin the two bundled certs
+  (`res/raw/certificate_new_0{1,2}.der`). uat/dev builds are trust-all with a hostname
+  verifier that returns `true` unconditionally. So the practical obstacle to observing a real
+  phone→CRIS exchange was never TLS: it is `Qd.C1171o.c()`'s emulator/ADB/signature checks,
+  which fire on an emulator (where our capture setup lived) but pass on a stock device — a
+  rooted real phone with a system CA installed would see the init-sdk/gps-check POSTs, token
+  blob included.
+- **Reachability is vantage-dependent.** From the analysis workstation — including through
+  Cloudflare WARP in tunnel mode (egress AS13335, colo BOM, loc IN) — TCP connect to both CRIS
+  hosts (203.176.112.76/77, RailTel space) times out on 80 *and* 443: SYNs dropped at network
+  layer, DNS fine. The same egress reaches IRCTC's TCP+TLS fine and gets WAF-reset at HTTP — a
+  two-tier pattern (network-layer drop for RailTel/NIC ranges, app-layer WAF for Akamai-fronted
+  hosts) consistent with Indian transit edges rejecting datacenter-AS egress. A URL-based
+  firewall rule cannot explain this (nothing is sent before the TCP handshake), but range/ASN
+  rules can. The phone→CRIS-direct architecture is confirmed by the app's decompiled JS
+  (`out/bundle.js`, hbc-decompiler): real `UTSModule.requestBooking`/`requestReinitialization`/
+  `showTicket` call sites, each with its own dev-options anti-tamper guard ("train booking is
+  disabled when developer options are enabled"), while moving.tech's `/cris/{getSDKData,
+  otp/generation, change/device}` RTK-Query endpoints (`crisApi`) are the credential/
+  provisioning leg that feeds the native SDK its `accessToken` — not a proxy for the exchange.
+  So train booking succeeding on a phone with WARP on means that device's WARP egress (or its
+  split-tunnel config) reaches CRIS; the workstation's blocked path is specific to this
+  machine's WARP client/configuration, not a property of WARP or of CRIS generally.
+
+None of this changes the conclusion above. Completing this handshake at all requires an
+app-level credential (appCode, agent account ID, password, activation key) that CRIS issues to a
+specific integration; calling CRIS's backend with one would mean presenting this client as that
+integration, which is out of scope and not attempted. Confirming the client-side "signing" is
+just XOR only sharpens that this is an authorization/protocol-compliance problem, not a
+cryptographic one — there's still no feasible way to produce a `crisSdkResponse` without being
+issued that credential.
+
+A pure-Python, de-obfuscated reference implementation of the whole exchange (endpoints, the XOR
+layer, the AES layer, token decoding, request/response builders) lives at `scripts/cris_uts.py`.
+It performs no network I/O by default (`send_post` requires `allow_live=True`) and
+`python3 scripts/cris_uts.py` runs an offline self-test against values observed from the native
+library directly.
+
 ### Multi-leg activation (verified: order = leg order, sub-leg 1)
 
 Captured two-bus booking: legs are `Walk(0) Bus(1) Walk(2) Bus(3) Walk(4)` —

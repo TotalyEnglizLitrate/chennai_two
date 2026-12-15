@@ -3,6 +3,7 @@ out/
 .android/
 capture/
 node_modules/
+__pycache__/
 */dist/
 web/.env
 android/.gradle/
