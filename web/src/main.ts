@@ -13,6 +13,7 @@ import {
 } from "./map.js";
 import { loadRouteMaster, type RouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
+import { arrivalsFrom, formatDistance, formatEta, stopsWithin, NEARBY_RADIUS_M, type Arrival, type NearbyStop } from "./nearby.js";
 import { logBooking } from "./debugLog.js";
 import QRCode from "qrcode";
 
@@ -1210,15 +1211,24 @@ async function startMap() {
   const ticketsBadge = document.getElementById("tickets-badge")!;
   let lastTicketsRefresh = 0;
 
-  function showTab(tab: "plan" | "tickets") {
-    const tickets = tab === "tickets";
-    viewPlan.hidden = tickets;
-    viewTickets.hidden = !tickets;
-    tabPlan.setAttribute("aria-selected", String(!tickets));
-    tabTickets.setAttribute("aria-selected", String(tickets));
+  const viewNearby = document.getElementById("view-nearby")!;
+  const tabNearby = document.getElementById("tab-nearby")!;
+  type Tab = "plan" | "nearby" | "tickets";
+  let currentTab: Tab = "plan";
+
+  function showTab(tab: Tab) {
+    currentTab = tab;
+    viewPlan.hidden = tab !== "plan";
+    viewNearby.hidden = tab !== "nearby";
+    viewTickets.hidden = tab !== "tickets";
+    tabPlan.setAttribute("aria-selected", String(tab === "plan"));
+    tabNearby.setAttribute("aria-selected", String(tab === "nearby"));
+    tabTickets.setAttribute("aria-selected", String(tab === "tickets"));
     panelEl.scrollTop = 0;
     // Skip if loaded in the last 30s.
-    if (tickets && Date.now() - lastTicketsRefresh > 30_000) void refreshMyTickets();
+    if (tab === "tickets" && Date.now() - lastTicketsRefresh > 30_000) void refreshMyTickets();
+    if (tab === "nearby") startNearby();
+    else stopNearby();
   }
   // Right after a purchase: force a fresh load.
   function openTicketsTab() {
@@ -1230,11 +1240,150 @@ async function startMap() {
     revealResults();
     showTab("plan");
   });
+  tabNearby.addEventListener("click", () => {
+    revealResults();
+    showTab("nearby");
+  });
   tabTickets.addEventListener("click", () => {
     revealResults();
     showTab("tickets");
   });
 
+  // --- nearby: buses heading to stops within 500 m ---
+  // One stop-routes call per stop (the closest few only), refreshed while the tab is open and visible.
+
+  const NEARBY_REFRESH_MS = 30_000;
+  const nearbyStatusEl = document.getElementById("nearby-status")!;
+  const nearbyListEl = document.getElementById("nearby-list")!;
+  const nearbyRefreshBtn = document.getElementById("nearby-refresh") as HTMLButtonElement;
+  let nearbyTimer: ReturnType<typeof setInterval> | undefined;
+  let nearbyAt: { lat: number; lon: number } | undefined;
+  let nearbyBusy = false;
+  let nearbyBackoffUntil = 0;
+
+  function nearbySay(text: string) {
+    nearbyStatusEl.textContent = text;
+  }
+
+  function renderNearby(results: { near: NearbyStop; arrivals: Arrival[] | null }[]) {
+    nearbyListEl.replaceChildren(
+      ...results.map(({ near, arrivals }) => {
+        const box = document.createElement("div");
+        box.className = "nearby-stop";
+        const head = document.createElement("div");
+        head.className = "nearby-stop-head";
+        const name = document.createElement("strong");
+        name.textContent = near.stop.pf ? `${near.stop.nm} — ${near.stop.pf}` : near.stop.nm; // stop data: textContent only
+        const dist = document.createElement("span");
+        dist.className = "hint";
+        dist.textContent = formatDistance(near.distanceM);
+        head.append(name, dist);
+        box.append(head);
+        if (arrivals === null) {
+          const d = document.createElement("div");
+          d.className = "hint";
+          d.textContent = "Couldn't load this stop.";
+          box.append(d);
+        } else if (arrivals.length === 0) {
+          const d = document.createElement("div");
+          d.className = "hint";
+          d.textContent = "No live buses heading here right now.";
+          box.append(d);
+        } else {
+          for (const a of arrivals.slice(0, 6)) {
+            const row = document.createElement("div");
+            row.className = "nearby-row";
+            const route = document.createElement("span");
+            route.className = "nearby-route";
+            route.textContent = a.shortName;
+            const info = document.createElement("span");
+            info.className = "nearby-info";
+            info.textContent = [a.vehicleNumber, a.tier].filter(Boolean).join(" · ");
+            const eta = document.createElement("span");
+            eta.className = "nearby-eta";
+            eta.textContent = formatEta(a.etaSeconds);
+            row.append(route, info, eta);
+            box.append(row);
+          }
+        }
+        return box;
+      }),
+    );
+  }
+
+  async function loadNearby() {
+    if (nearbyBusy || !nearbyAt || !signedIn) return;
+    if (Date.now() < nearbyBackoffUntil) return;
+    const near = stopsWithin(stopList, nearbyAt);
+    if (near.length === 0) {
+      nearbyListEl.replaceChildren();
+      nearbySay(`No bus stops within ${NEARBY_RADIUS_M} m of you.`);
+      return;
+    }
+    nearbyBusy = true;
+    nearbyRefreshBtn.disabled = true;
+    try {
+      let authFailed = false;
+      let limited = false;
+      const results = await Promise.all(
+        near.map(async (n) => {
+          try {
+            return { near: n, arrivals: arrivalsFrom(await client.stopRoutes(n.stop.cd)) };
+          } catch (err) {
+            if (err instanceof ApiError && err.status === 429) limited = true;
+            else if (handleIfAuthError(err)) authFailed = true;
+            return { near: n, arrivals: null };
+          }
+        }),
+      );
+      if (authFailed) return;
+      renderNearby(results);
+      if (limited) {
+        nearbyBackoffUntil = Date.now() + 60_000;
+        nearbySay("Rate limited by the server; some stops are missing. Retrying in a minute.");
+      } else {
+        const count = results.reduce((n, r) => n + (r.arrivals?.length ?? 0), 0);
+        nearbySay(`${count} bus${count === 1 ? "" : "es"} heading to ${near.length} stop${near.length === 1 ? "" : "s"} within ${NEARBY_RADIUS_M} m. Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`);
+      }
+    } finally {
+      nearbyBusy = false;
+      nearbyRefreshBtn.disabled = false;
+    }
+  }
+
+  /** One browser location fix (the permission prompt appears here), then load. */
+  function locateNearby() {
+    if (!("geolocation" in navigator)) return nearbySay("This browser can't share your location.");
+    nearbySay("Finding your location…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        nearbyAt = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        void loadNearby();
+      },
+      (err) =>
+        nearbySay(
+          err.code === err.PERMISSION_DENIED
+            ? "Location is blocked for this site. Allow it in your browser's site settings to see nearby buses."
+            : "Couldn't work out where you are. Check that location is turned on for your device.",
+        ),
+      { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 },
+    );
+  }
+
+  function startNearby() {
+    if (nearbyTimer) clearInterval(nearbyTimer);
+    nearbyTimer = setInterval(() => {
+      if (!document.hidden) void loadNearby();
+    }, NEARBY_REFRESH_MS);
+    if (nearbyAt) void loadNearby();
+    else locateNearby();
+  }
+  function stopNearby() {
+    if (nearbyTimer) clearInterval(nearbyTimer);
+    nearbyTimer = undefined;
+  }
+  // Refresh re-reads the position too: the rider may have walked on.
+  nearbyRefreshBtn.addEventListener("click", locateNearby);
 
   // One block per bus leg (each has its own ticket and activation).
   function legBlock(journey: BookedJourney, leg: BookedLeg, expired: boolean): HTMLElement | null {

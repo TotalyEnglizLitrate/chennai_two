@@ -563,6 +563,24 @@ export interface VehicleEta {
   arrival_time_unix: number;
 }
 
+// GET /multimodal/track/stop/{stopCode}/routes: every route through one stop, with the
+// vehicles heading to it. `eta` here is for that stop only. Shapes from captured traffic.
+export interface PassingVehicle {
+  vehicleNumber: string;
+  serviceTierName?: string | null;
+  serviceTierType?: string | null;
+  eta?: VehicleEta | null;
+}
+
+export interface PassingRoute {
+  routeCode: string;
+  routeShortName: string;
+  /** True when the route ends at this stop, so nobody can board there. */
+  isLastStop?: boolean;
+  liveVehicles?: PassingVehicle[] | null;
+  schedules?: PassingVehicle[] | null;
+}
+
 export interface LiveRouteVehicle {
   number: string;
   position: LatLon;

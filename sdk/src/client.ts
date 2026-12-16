@@ -25,6 +25,7 @@ import type {
   NearbyDriversRequest,
   NearbyDriversResponse,
   NextVehicleDetailsResponse,
+  PassingRoute,
   RouteDetails,
   RouteServiceabilityResponse,
   SetOnboardedVehicleDetailsRequest,
@@ -144,6 +145,11 @@ export class ChennaiOneClient {
     return this.request("POST", "/multimodal/routeServiceability", {
       routeCodes: [{ legOrder, routeCodes: [routeCode] }],
     });
+  }
+
+  /** Every route through a stop with the live vehicles heading there (and their ETAs): one call per stop. */
+  stopRoutes(stopCode: string): Promise<PassingRoute[]> {
+    return this.request("GET", `/multimodal/track/stop/${encodeURIComponent(stopCode)}/routes?`);
   }
 
   /** Routes connecting two stops (`alternateRouteCodes`); the backend works them out, no routeCodes in the request. */

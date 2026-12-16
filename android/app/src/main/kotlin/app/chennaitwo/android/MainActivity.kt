@@ -34,6 +34,7 @@ import app.chennaitwo.android.map.MapScreen
 import app.chennaitwo.android.map.MapViewModel
 import app.chennaitwo.android.map.TrackViewModel
 import app.chennaitwo.android.map.TripViewModel
+import app.chennaitwo.android.nearby.NearbyViewModel
 import app.chennaitwo.android.tickets.TicketsViewModel
 import app.chennaitwo.android.ui.LoginScreen
 import app.chennaitwo.android.ui.LoginViewModel
@@ -85,6 +86,9 @@ private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, onToggleAppTheme: () -
     val tickets: TicketsViewModel = viewModel(
         factory = TicketsViewModel.factory(app.tickets, app.activation) { app.auth.onInvalidToken() },
     )
+    val nearby: NearbyViewModel = viewModel(
+        factory = NearbyViewModel.factory(app.nearby, vm.index) { app.auth.onInvalidToken() },
+    )
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    MapScreen(vm, track, trip, booking, tickets, appDark, onToggleAppTheme) { scope.launch { app.auth.logout() } }
+    MapScreen(vm, track, trip, booking, tickets, nearby, appDark, onToggleAppTheme) { scope.launch { app.auth.logout() } }
 }

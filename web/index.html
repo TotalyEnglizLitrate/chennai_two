@@ -48,6 +48,7 @@
 
           <div class="tabs" role="tablist" aria-label="Sections">
             <button id="tab-plan" data-public class="tab" role="tab" aria-selected="true" aria-controls="view-plan" type="button">Plan &amp; book</button>
+            <button id="tab-nearby" class="tab" role="tab" aria-selected="false" aria-controls="view-nearby" type="button">Nearby</button>
             <button id="tab-tickets" class="tab" role="tab" aria-selected="false" aria-controls="view-tickets" type="button">
               My tickets <span id="tickets-badge" class="badge" hidden></span>
             </button>
@@ -142,6 +143,15 @@
           <div id="ticket-list"></div>
         </section>
 
+        </div>
+
+        <div id="view-nearby" role="tabpanel" aria-labelledby="tab-nearby" hidden>
+          <div class="tickets-head">
+            <h2>Buses near you</h2>
+            <button id="nearby-refresh" type="button">Refresh</button>
+          </div>
+          <p id="nearby-status" class="hint">Buses heading to stops within 500 m of you, soonest first.</p>
+          <div id="nearby-list"></div>
         </div>
 
         <div id="view-tickets" role="tabpanel" aria-labelledby="tab-tickets" hidden>

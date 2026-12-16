@@ -1142,3 +1142,45 @@ label.track-bus input {
 .about-disclaimers li + li {
   margin-top: 0.3rem;
 }
+
+/* ---- nearby buses ------------------------------------------------------ */
+
+.nearby-stop {
+  margin-top: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.nearby-stop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.nearby-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+  font-size: 0.85rem;
+}
+
+.nearby-route {
+  min-width: 3.2rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.nearby-info {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.nearby-eta {
+  font-weight: 600;
+  white-space: nowrap;
+}

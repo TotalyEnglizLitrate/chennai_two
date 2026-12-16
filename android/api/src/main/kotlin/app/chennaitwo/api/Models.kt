@@ -572,6 +572,27 @@ data class UpcomingVehicle(
 @Serializable
 data class NextVehicleDetailsResponse(val upcomingVehicles: List<UpcomingVehicle> = emptyList())
 
+// --- /multimodal/track/stop/{stopCode}/routes: every route through one stop ---
+
+/** A vehicle heading to the stop; [eta] is for that stop only. */
+@Serializable
+data class PassingVehicle(
+    val vehicleNumber: String = "",
+    val serviceTierName: String? = null,
+    val serviceTierType: String? = null,
+    val eta: VehicleEta? = null,
+)
+
+@Serializable
+data class PassingRoute(
+    val routeCode: String = "",
+    val routeShortName: String = "",
+    /** True when the route ends at this stop, so nobody can board there. */
+    val isLastStop: Boolean = false,
+    val liveVehicles: List<PassingVehicle>? = null,
+    val schedules: List<PassingVehicle>? = null,
+)
+
 // --- routeServiceability: every live vehicle on a route in one call ---
 
 @Serializable

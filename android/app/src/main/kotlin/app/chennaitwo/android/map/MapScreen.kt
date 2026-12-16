@@ -68,6 +68,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import app.chennaitwo.android.booking.BookingHost
 import app.chennaitwo.android.booking.BookingViewModel
+import app.chennaitwo.android.nearby.NearbyPanel
+import app.chennaitwo.android.nearby.NearbyViewModel
 import app.chennaitwo.android.tickets.TicketsPanel
 import app.chennaitwo.android.tickets.TicketsViewModel
 import app.chennaitwo.android.ui.BrandMark
@@ -98,7 +100,7 @@ import org.maplibre.android.maps.Style
 private val CHENNAI = LatLng(13.0827, 80.2707)
 private enum class Focus { NONE, BUS, TRIP }
 private enum class Sheet { PEEK, HALF, FULL }
-private enum class HomeTab { PLAN, TICKETS }
+private enum class HomeTab { PLAN, NEARBY, TICKETS }
 
 private const val TRACK_COLOUR = "#7aa2f7"
 
@@ -162,6 +164,7 @@ fun MapScreen(
     trip: TripViewModel,
     booking: BookingViewModel,
     tickets: TicketsViewModel,
+    nearby: NearbyViewModel,
     appDark: Boolean,
     onToggleAppTheme: () -> Unit,
     onLogout: () -> Unit,
@@ -367,7 +370,7 @@ fun MapScreen(
                     .shadow(12.dp, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(t.bg),
             ) {
-                // Sticky head: drag handle + the two tabs.
+                // Sticky head: drag handle + the tabs.
                 Column(Modifier.fillMaxWidth().background(t.bg)) {
                     Column(
                         Modifier.fillMaxWidth()
@@ -393,6 +396,7 @@ fun MapScreen(
                     }
                     Row(Modifier.fillMaxWidth()) {
                         TabButton("Plan & book", tab == HomeTab.PLAN, Modifier.weight(1f), badge = null) { tab = HomeTab.PLAN; if (sheet == Sheet.PEEK) sheet = Sheet.HALF }
+                        TabButton("Nearby", tab == HomeTab.NEARBY, Modifier.weight(1f), badge = null) { tab = HomeTab.NEARBY; if (sheet == Sheet.PEEK) sheet = Sheet.HALF }
                         TabButton("My tickets", tab == HomeTab.TICKETS, Modifier.weight(1f), badge = ticketsUi.view?.active?.size?.takeIf { it > 0 }) {
                             tab = HomeTab.TICKETS; if (sheet == Sheet.PEEK) sheet = Sheet.HALF
                         }
@@ -415,6 +419,8 @@ fun MapScreen(
                                 if (pin != null) sheet = Sheet.PEEK // get out of the way so the map can be tapped
                             }
                             ResultsCard(tripUi, index, booking)
+                        } else if (tab == HomeTab.NEARBY) {
+                            NearbyPanel(nearby)
                         } else {
                             TicketsPanel(tickets, trackedBus = tui.only) { routeCode, number, on ->
                                 if (on) { track.trackBus(routeCode, number); sheet = Sheet.PEEK } else track.clear()

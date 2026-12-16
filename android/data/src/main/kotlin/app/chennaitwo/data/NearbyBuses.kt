@@ -1,0 +1,125 @@
+package app.chennaitwo.data
+
+import app.chennaitwo.api.ApiException
+import app.chennaitwo.api.ChennaiOneClient
+import app.chennaitwo.api.PassingRoute
+import app.chennaitwo.api.StopMasterEntry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** A bus stop near the rider, with how far away it is. */
+data class NearbyStop(val stop: StopMasterEntry, val distanceM: Double)
+
+/** One bus still to reach a stop. */
+data class Arrival(
+    val routeCode: String,
+    val shortName: String,
+    val vehicleNumber: String,
+    val tier: String?,
+    val etaSeconds: Long,
+)
+
+/** A nearby stop and its incoming buses; [arrivals] is null when that stop's call failed. */
+data class StopArrivals(val near: NearbyStop, val arrivals: List<Arrival>?)
+
+object NearbyBuses {
+    const val RADIUS_M = 500.0
+
+    /**
+     * Each stop is one backend call per refresh, so only the closest few are queried
+     * (a fan-out is what tripped the rate limit before; see STACK.md).
+     */
+    const val MAX_STOPS = 8
+    const val REFRESH_MS = 30_000L
+
+    fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6_371_000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val h = sin(dLat / 2).let { it * it } + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).let { it * it }
+        return 2 * r * asin(min(1.0, sqrt(h)))
+    }
+
+    /** Bus stops within [radiusM] of the point, nearest first, at most [limit]. */
+    fun stopsWithin(
+        stops: List<StopMasterEntry>,
+        lat: Double,
+        lon: Double,
+        radiusM: Double = RADIUS_M,
+        limit: Int = MAX_STOPS,
+    ): List<NearbyStop> =
+        stops.asSequence()
+            .filter { it.vt == "BUS" }
+            .map { NearbyStop(it, distanceM(lat, lon, it.lt, it.ln)) }
+            .filter { it.distanceM <= radiusM }
+            .sortedBy { it.distanceM }
+            .take(limit)
+            .toList()
+
+    /** Live buses still to reach the stop, soonest first. Routes that end at the stop, and vehicles without an ETA, are left out. */
+    fun arrivalsFrom(routes: List<PassingRoute>): List<Arrival> =
+        routes.asSequence()
+            .filter { !it.isLastStop }
+            .flatMap { r ->
+                r.liveVehicles.orEmpty().asSequence().mapNotNull { v ->
+                    val eta = v.eta?.etaSeconds?.takeIf { it >= 0 } ?: return@mapNotNull null
+                    Arrival(r.routeCode, r.routeShortName, v.vehicleNumber, v.serviceTierName ?: v.serviceTierType, eta)
+                }
+            }
+            .sortedBy { it.etaSeconds }
+            .toList()
+
+    /** "Due" under a minute, "7 min", "1 h 5 min". */
+    fun formatEta(seconds: Long): String {
+        if (seconds < 60) return "Due"
+        val mins = (seconds / 60.0).roundToInt()
+        return if (mins < 60) "$mins min" else "${mins / 60} h ${mins % 60} min"
+    }
+
+    fun formatDistance(m: Double): String = "${(m / 10).roundToInt() * 10} m"
+}
+
+/** What one refresh produced. */
+sealed interface NearbyResult {
+    data class Loaded(val stops: List<StopArrivals>, val rateLimitedForMs: Long? = null) : NearbyResult
+    data object AuthExpired : NearbyResult
+}
+
+class NearbyRepository(private val client: ChennaiOneClient) {
+    /**
+     * Incoming buses at the bus stops within [NearbyBuses.RADIUS_M] of the point. A stop whose call failed
+     * comes back with null arrivals instead of failing the lot; a 429 anywhere reports how long to wait.
+     * Only an invalid token aborts, so the caller can sign the rider out.
+     */
+    suspend fun load(stops: List<StopMasterEntry>, lat: Double, lon: Double): NearbyResult {
+        val near = NearbyBuses.stopsWithin(stops, lat, lon)
+        var expired = false
+        var limitedMs: Long? = null
+        val out = coroutineScope {
+            near.map { n ->
+                async {
+                    try {
+                        StopArrivals(n, NearbyBuses.arrivalsFrom(client.stopRoutes(n.stop.cd)))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (e.isInvalidToken) expired = true
+                        else if (e.isRateLimited) limitedMs = Polling.rateLimitWait(e)
+                        StopArrivals(n, null)
+                    } catch (e: Exception) {
+                        StopArrivals(n, null)
+                    }
+                }
+            }.awaitAll()
+        }
+        return if (expired) NearbyResult.AuthExpired else NearbyResult.Loaded(out, limitedMs)
+    }
+}

@@ -111,6 +111,10 @@ class ChennaiOneClient(
             json(RouteServiceabilityRequest(routeCodes = listOf(LegRouteCodes(legOrder, listOf(routeCode))))),
         )
 
+    /** Every route through a stop with the live vehicles heading there (and their ETAs): one call per stop. */
+    suspend fun stopRoutes(stopCode: String): List<PassingRoute> =
+        get("/multimodal/track/stop/${URLEncoder.encode(stopCode, Charsets.UTF_8)}/routes?")
+
     /** Routes connecting two stops (`alternateRouteCodes`); the backend works them out. */
     suspend fun routesBetweenStops(sourceStopCode: String, destinationStopCode: String): RouteServiceabilityResponse =
         post(
