@@ -9,13 +9,13 @@
     name = "chennai-two-sdk-npm-deps";
     src = ../sdk;
     # update after changing sdk/package-lock.json: set to lib.fakeHash, build, copy the reported hash
-    hash = "sha256-Im0LpfQD8bigW7bqyxB4GsMATbptsMq47Aq0542fKPI=";
+    hash = "sha256-Kpwm52mJd0NNA4nFaFYps1LTXVK1Z50WJuxQAivhRGk=";
   };
   webDeps = fetchNpmDeps {
     name = "chennai-two-web-npm-deps";
     src = ../web;
     # same, for web/package-lock.json
-    hash = "sha256-4dyfmmd5FP6tdLvd+6LS/W2cJTPBHalwSAMu/iy3vrk=";
+    hash = "sha256-NAINnQRSopSYaKV3noq/0M80p/ide5VRCzcfIzeR+v4=";
   };
 in
   stdenv.mkDerivation {
