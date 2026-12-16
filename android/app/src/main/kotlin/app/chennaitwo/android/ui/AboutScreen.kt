@@ -35,6 +35,7 @@ private val DISCLAIMERS = listOf(
     "Booking charges real money to your Chennai One account. Check the fare before you pay; payment happens on the official hosted page.",
     "Train (MRTS/suburban) tickets can't be bought here.",
     "Live bus positions and arrival times come from the backend and can be late or wrong.",
+    "\"Search places\" sends the text you typed, and nothing else, to OpenStreetMap's Nominatim service, only when you ask for it.",
     "Provided as is, with no warranty, under the MIT licence.",
 )
 

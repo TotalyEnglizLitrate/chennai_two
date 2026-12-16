@@ -78,7 +78,7 @@ private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, onToggleAppTheme: () -
         factory = TrackViewModel.factory(app.client, app.routeCatalog, app.routeMaster) { app.auth.onInvalidToken() },
     )
     val trip: TripViewModel = viewModel(
-        factory = TripViewModel.factory(app.routeSearch, vm.index) { app.auth.onInvalidToken() },
+        factory = TripViewModel.factory(app.routeSearch, app.places, vm.index) { app.auth.onInvalidToken() },
     )
     val booking: BookingViewModel = viewModel(
         factory = BookingViewModel.factory(app.booking, app.sessionStore::deviceId) { app.auth.onInvalidToken() },

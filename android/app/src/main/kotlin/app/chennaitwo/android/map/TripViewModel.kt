@@ -7,6 +7,9 @@ import app.chennaitwo.api.ApiException
 import app.chennaitwo.api.LatLon
 import app.chennaitwo.api.StopMasterEntry
 import app.chennaitwo.api.VehicleMode
+import app.chennaitwo.data.NearbyBuses
+import app.chennaitwo.data.Place
+import app.chennaitwo.data.PlaceSearch
 import app.chennaitwo.data.RouteSearch
 import app.chennaitwo.data.SearchOutcome
 import app.chennaitwo.data.StopIndex
@@ -24,6 +27,11 @@ data class TripUi(
     val destinationQuery: String = "",
     val originSuggestions: List<StopMasterEntry> = emptyList(),
     val destinationSuggestions: List<StopMasterEntry> = emptyList(),
+    /** Results of an explicit OpenStreetMap place search for each box (empty until asked). */
+    val originPlaces: List<Place> = emptyList(),
+    val destinationPlaces: List<Place> = emptyList(),
+    val placeBusy: Boolean = false,
+    val placeNote: String? = null,
     val origin: StopMasterEntry? = null,
     val destination: StopMasterEntry? = null,
     val pinA: LatLon? = null,
@@ -39,6 +47,7 @@ data class TripUi(
 /** "How do I get from A to B": two stops (any mode) or two map pins (the server snaps them to stops). */
 class TripViewModel(
     private val search: RouteSearch,
+    private val places: PlaceSearch,
     private val index: StateFlow<StopIndex?>,
     private val onAuthExpired: suspend () -> Unit,
 ) : ViewModel() {
@@ -55,8 +64,51 @@ class TripViewModel(
 
     private fun suggest(q: String, mode: VehicleMode) = index.value?.search(q, setOf(mode.api)).orEmpty()
 
-    fun setOriginQuery(q: String) = _ui.update { it.copy(originQuery = q, origin = null, originSuggestions = suggest(q, it.mode)) }
-    fun setDestinationQuery(q: String) = _ui.update { it.copy(destinationQuery = q, destination = null, destinationSuggestions = suggest(q, it.mode)) }
+    fun setOriginQuery(q: String) = _ui.update { it.copy(originQuery = q, origin = null, originSuggestions = suggest(q, it.mode), originPlaces = emptyList(), placeNote = null) }
+    fun setDestinationQuery(q: String) = _ui.update { it.copy(destinationQuery = q, destination = null, destinationSuggestions = suggest(q, it.mode), destinationPlaces = emptyList(), placeNote = null) }
+
+    private var placeJob: Job? = null
+
+    /** One explicit OpenStreetMap lookup for what is typed in a box; only results that have a stop close by are kept. */
+    fun searchPlaces(asOrigin: Boolean) {
+        val s = _ui.value
+        val q = if (asOrigin) s.originQuery else s.destinationQuery
+        val stops = index.value?.stops ?: return
+        placeJob?.cancel()
+        _ui.update { it.copy(placeBusy = true, placeNote = null) }
+        placeJob = viewModelScope.launch {
+            try {
+                val snapped = places.search(q).filter { PlaceSearch.nearestStop(stops, it, s.mode) != null }
+                _ui.update {
+                    // Typing again or switching mode while this ran makes the answer stale.
+                    if ((if (asOrigin) it.originQuery else it.destinationQuery) != q || it.mode != s.mode) it.copy(placeBusy = false)
+                    else it.copy(
+                        placeBusy = false,
+                        originPlaces = if (asOrigin) snapped else it.originPlaces,
+                        destinationPlaces = if (asOrigin) it.destinationPlaces else snapped,
+                        placeNote = if (snapped.isEmpty()) "No places with a nearby stop of this type found in the Chennai area." else null,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _ui.update { it.copy(placeBusy = false, placeNote = "Place search failed (no connection?)") }
+            }
+        }
+    }
+
+    /** A place picked from the results: the nearest stop of the current mode becomes the start or destination. */
+    fun pickPlace(place: Place, asOrigin: Boolean) {
+        val stops = index.value?.stops ?: return
+        val near = PlaceSearch.nearestStop(stops, place, _ui.value.mode) ?: return
+        if (asOrigin) pickOrigin(near.stop) else pickDestination(near.stop)
+        _ui.update {
+            it.copy(
+                originPlaces = emptyList(), destinationPlaces = emptyList(),
+                placeNote = "Using the stop \"${near.stop.nm}\", ${NearbyBuses.formatDistance(near.distanceM)} from ${place.name.substringBefore(',')}.",
+            )
+        }
+    }
 
     fun pickOrigin(stop: StopMasterEntry) = _ui.update {
         it.copy(origin = stop, originQuery = stop.nm, originSuggestions = emptyList(), outcome = null, status = null)
@@ -130,14 +182,15 @@ class TripViewModel(
 
     fun clear() {
         job?.cancel()
+        placeJob?.cancel()
         _ui.value = TripUi(mode = _ui.value.mode)
     }
 
     companion object {
-        fun factory(search: RouteSearch, index: StateFlow<StopIndex?>, onAuthExpired: suspend () -> Unit) =
+        fun factory(search: RouteSearch, places: PlaceSearch, index: StateFlow<StopIndex?>, onAuthExpired: suspend () -> Unit) =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = TripViewModel(search, index, onAuthExpired) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = TripViewModel(search, places, index, onAuthExpired) as T
             }
     }
 }

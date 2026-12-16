@@ -274,8 +274,8 @@ class ChennaiOneClient(
     }
 
     /** GET an absolute URL with no token and none of our headers (CDN files, map styles). */
-    suspend fun fetchText(url: String): String {
-        val res = http.request { url(url); method = HttpMethod.Get }
+    suspend fun fetchText(url: String, extraHeaders: Map<String, String> = emptyMap()): String {
+        val res = http.request { url(url); method = HttpMethod.Get; extraHeaders.forEach { (k, v) -> header(k, v) } }
         val text = res.bodyAsText()
         if (!res.status.isSuccess()) throw apiError(res.status.value, text, res.status.description)
         return text

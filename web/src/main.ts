@@ -639,6 +639,7 @@ async function startMap() {
       updateSearchButtons();
     },
     (stop) => stop.vt === modeSel.value,
+    { mode: () => modeSel.value, say: (m) => (statusEl.textContent = m) },
   );
   wireStopAutocomplete(
     destinationInput,
@@ -650,6 +651,7 @@ async function startMap() {
       updateSearchButtons();
     },
     (stop) => stop.vt === modeSel.value,
+    { mode: () => modeSel.value, say: (m) => (statusEl.textContent = m) },
   );
 
   const routeLegend = document.getElementById("route-legend")!;

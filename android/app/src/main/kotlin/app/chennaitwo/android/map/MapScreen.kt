@@ -541,12 +541,25 @@ private fun StopsCard(ui: TripUi, trip: TripViewModel, modifier: Modifier = Modi
             listOf(VehicleMode.BUS, VehicleMode.METRO, VehicleMode.SUBWAY).map { it.api to if (it == VehicleMode.SUBWAY) "Train (MRTS & suburban)" else it.api.lowercase().replaceFirstChar(Char::uppercase) },
             onPick = { k -> VehicleMode.entries.firstOrNull { it.api == k }?.let(trip::setMode) },
         )
-        Field("From", ui.originQuery, trip::setOriginQuery, placeholder = "Type a stop name")
+        Field("From", ui.originQuery, trip::setOriginQuery, placeholder = "Type a stop or place name")
         Suggestions(ui.originSuggestions.map { it.label }, onPick = { trip.pickOrigin(ui.originSuggestions[it]) })
-        Field("To", ui.destinationQuery, trip::setDestinationQuery, placeholder = "Type a stop name")
+        PlaceLookup(ui, ui.originQuery, ui.origin == null, ui.originPlaces, { trip.searchPlaces(true) }, { trip.pickPlace(it, true) })
+        Field("To", ui.destinationQuery, trip::setDestinationQuery, placeholder = "Type a stop or place name")
         Suggestions(ui.destinationSuggestions.map { it.label }, onPick = { trip.pickDestination(ui.destinationSuggestions[it]) })
+        PlaceLookup(ui, ui.destinationQuery, ui.destination == null, ui.destinationPlaces, { trip.searchPlaces(false) }, { trip.pickPlace(it, false) })
+        ui.placeNote?.let { Hint(it) }
         Hint("Tip: you can also tap stops on the map (first tap is From, second is To).")
         PrimaryButton("Find routes", trip::findStops, Modifier.fillMaxWidth(), enabled = ui.canFindStops)
+    }
+}
+
+/** The explicit "search OpenStreetMap" step under a stop box: a button, then the places that have a stop close by. */
+@Composable
+private fun PlaceLookup(ui: TripUi, query: String, unpicked: Boolean, places: List<app.chennaitwo.data.Place>, onSearch: () -> Unit, onPick: (app.chennaitwo.data.Place) -> Unit) {
+    if (places.isNotEmpty()) {
+        Suggestions(places.map { it.name }, onPick = { onPick(places[it]) })
+    } else if (unpicked && query.trim().length >= app.chennaitwo.data.PlaceSearch.MIN_QUERY) {
+        PlainButton(if (ui.placeBusy) "Searching places…" else "Search places for “${query.trim()}”", onSearch, Modifier.fillMaxWidth(), enabled = !ui.placeBusy)
     }
 }
 

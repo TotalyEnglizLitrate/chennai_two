@@ -341,3 +341,17 @@ Also noted: right after paying, `paymentStatus` still returned `PENDING`
 (twice) while `booking/info` already showed the tickets `ACTIVE`, so polling
 only `paymentStatus` may never see it change; the web poller should also
 check `booking/info`.
+
+## Place-name search (OpenStreetMap)
+
+The From/To boxes also take place names ("T Nagar", "Marina Beach"). That is an
+explicit step, not autocomplete: a "Search places" row/button (or Enter on the web) makes
+one request to the public Nominatim (`nominatim.openstreetmap.org/search`), bounded to a
+Chennai-area viewbox and `countrycodes=in`. Its usage policy bans per-keystroke
+autocomplete and wants at most one request a second and an identifying User-Agent, so
+both clients throttle to ~1.1 s and cache by query; the Android app sends
+`chennai-two-android/<version>`. Nominatim sends CORS headers, so the web client calls it
+directly rather than through the proxy (the browser can't set a User-Agent). Only the typed text
+is sent. A picked place snaps to the nearest stop of the selected mode (within 1.5 km
+for bus, 5 km for metro/train) and that stop becomes the origin or destination. See
+`web/src/places.ts` and `android/data/.../Places.kt`.

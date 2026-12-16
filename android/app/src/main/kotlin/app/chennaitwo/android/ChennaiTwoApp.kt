@@ -11,6 +11,7 @@ import app.chennaitwo.data.AuthRepository
 import app.chennaitwo.data.ActivationRepository
 import app.chennaitwo.data.BookingRepository
 import app.chennaitwo.data.NearbyRepository
+import app.chennaitwo.data.PlaceSearch
 import app.chennaitwo.data.TicketsRepository
 import app.chennaitwo.data.RouteCatalog
 import app.chennaitwo.data.RouteMasterRepository
@@ -33,6 +34,7 @@ class ChennaiTwoApp : Application() {
     val sessionStore by lazy { AndroidSessionStore(this) }
     val booking by lazy { BookingRepository(client) }
     val tickets by lazy { TicketsRepository(client) }
+    val places by lazy { PlaceSearch(client, "chennai-two-android/$BuildConfigVersion") }
     val nearby by lazy { NearbyRepository(client) }
     val activation by lazy { ActivationRepository(client) }
     val offlineMap by lazy { OfflineMapManager(this) }
