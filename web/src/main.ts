@@ -15,6 +15,7 @@ import { loadRouteMaster, type RouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
 import { arrivalsFrom, formatDistance, formatEta, loadPickedStops, savePickedStops, destinationOf, scheduledFrom, stopsToQuery, MAX_PICKED_STOPS, NEARBY_RADIUS_M, type Arrival, type Scheduled, type NearbyStop } from "./nearby.js";
 import { logBooking } from "./debugLog.js";
+import { renderHelp } from "./help.js";
 import QRCode from "qrcode";
 
 // Cap on routes drawn per search (each costs a frfsRoute call).
@@ -153,7 +154,14 @@ document.addEventListener("keydown", (e) => {
 const helpDialog = document.getElementById("help-dialog") as HTMLDialogElement;
 document.getElementById("help-open")!.addEventListener("click", () => {
   setSidebar(false);
+  renderHelp(document.getElementById("help-toc")!, document.getElementById("help-body")!); // worded for this device
   helpDialog.showModal();
+});
+document.getElementById("help-toc")!.addEventListener("click", (e) => {
+  const link = (e.target as Element).closest("a");
+  if (!link) return;
+  e.preventDefault(); // scroll inside the dialog without touching the page's URL
+  document.getElementById(link.getAttribute("href")!.slice(1))?.scrollIntoView({ block: "start" });
 });
 for (const id of ["help-close", "help-ok"]) document.getElementById(id)!.addEventListener("click", () => helpDialog.close());
 
