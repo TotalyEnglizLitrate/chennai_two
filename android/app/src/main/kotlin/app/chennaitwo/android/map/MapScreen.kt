@@ -99,6 +99,7 @@ import app.chennaitwo.android.ui.SmallButton
 import app.chennaitwo.android.ui.Suggestions
 import app.chennaitwo.android.ui.Swatch
 import app.chennaitwo.api.LatLon
+import app.chennaitwo.api.StopMasterEntry
 import app.chennaitwo.api.VehicleMode
 import app.chennaitwo.data.OverlayColors
 import app.chennaitwo.data.StopIndex
@@ -438,6 +439,12 @@ fun MapScreen(
     LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.CLOSED }
 
     val t = LocalTokens.current
+    // From a route search: switch to the Nearby tab showing only that route (and the stop it was searched from).
+    val showRouteInNearby = { route: app.chennaitwo.api.RouteDetails, from: StopMasterEntry? ->
+        nearby.showRoute(app.chennaitwo.android.nearby.RouteFilter(route.code, route.shortName), from)
+        tab = HomeTab.NEARBY
+        if (sheet == Sheet.FULL) sheet = Sheet.HALF
+    }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val menuScope = rememberCoroutineScope()
     BackHandler(enabled = drawerState.isOpen) { menuScope.launch { drawerState.close() } }
@@ -520,14 +527,14 @@ fun MapScreen(
                     if (tab == HomeTab.PLAN) {
                         if (searchActive) SearchBar(quitSearch)
                         OfflineLine(offline, vm::downloadOffline)
-                        TrackCard(tui, track, booking)
+                        TrackCard(tui, track, booking) { route -> showRouteInNearby(route, null) }
                         StopsCard(tripUi, trip, Modifier.onGloballyPositioned { stopsCardTop = (it.positionInParent().y + sheetScroll.value).roundToInt() })
                         PinsCard(tripUi, trip, arming) { pin ->
                             arming = pin
                             controller?.arm(pin)
                             if (pin != null) sheet = Sheet.FULL // open the map all the way so it can be tapped
                         }
-                        ResultsCard(tripUi, index, booking)
+                        ResultsCard(tripUi, index, booking) { route, from -> showRouteInNearby(route, from) }
                     } else if (tab == HomeTab.NEARBY) {
                         NearbyPanel(nearby)
                     } else {
@@ -665,7 +672,7 @@ private fun TabButton(text: String, selected: Boolean, modifier: Modifier, badge
 }
 
 @Composable
-private fun TrackCard(ui: TrackUi, track: TrackViewModel, booking: BookingViewModel) {
+private fun TrackCard(ui: TrackUi, track: TrackViewModel, booking: BookingViewModel, onNearby: (app.chennaitwo.api.RouteDetails) -> Unit) {
     Section("Track a bus") {
         Field(
             label = "Bus number or route code",
@@ -691,6 +698,7 @@ private fun TrackCard(ui: TrackUi, track: TrackViewModel, booking: BookingViewMo
                 PlainButton("Buy ticket", { booking.openTicket(route) }, Modifier.weight(1f))
                 PlainButton("Clear route", track::clear, Modifier.weight(1f))
             }
+            PlainButton("Show this route in Nearby", { onNearby(route) }, Modifier.fillMaxWidth())
         }
     }
 }
@@ -740,7 +748,7 @@ private fun PinsCard(ui: TripUi, trip: TripViewModel, arming: Pin?, onArm: (Pin?
 }
 
 @Composable
-private fun ResultsCard(ui: TripUi, index: StopIndex?, booking: BookingViewModel) {
+private fun ResultsCard(ui: TripUi, index: StopIndex?, booking: BookingViewModel, onNearby: (app.chennaitwo.api.RouteDetails, StopMasterEntry?) -> Unit) {
     val out = ui.outcome
     if (out == null && ui.status == null) return
     Section("Results") {
@@ -752,6 +760,7 @@ private fun ResultsCard(ui: TripUi, index: StopIndex?, booking: BookingViewModel
                     // A ticket is only offered when both searched stops can be placed on this route.
                     val pair = it.legPairs[r.code]?.let { p -> StopResolver.pairOnRoute(r, p, index) }
                     if (it.mode == VehicleMode.BUS && pair != null) SmallButton("Book", { booking.openTicket(r, pair.first, pair.second) })
+                    if (it.mode == VehicleMode.BUS) SmallButton("Nearby", { onNearby(r, it.legPairs[r.code]?.let { p -> index?.byCode?.get(p.from) }) })
                 }
             }
             it.journeys.take(5).forEach { j ->

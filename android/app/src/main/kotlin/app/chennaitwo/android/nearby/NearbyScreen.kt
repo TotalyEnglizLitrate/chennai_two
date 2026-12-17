@@ -78,6 +78,12 @@ fun NearbyPanel(vm: NearbyViewModel) {
             Text("Buses near you", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp))
             PlainButton(if (ui.loading) "Loading…" else "Refresh", { vm.refresh() }, enabled = !ui.loading)
         }
+        ui.route?.let { r ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Only route ${r.label}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                PlainButton("Show all", vm::clearRoute)
+            }
+        }
         Field(
             "Add a stop to watch",
             ui.query,
@@ -102,7 +108,7 @@ fun NearbyPanel(vm: NearbyViewModel) {
                 val destinations = NearbyBuses.destinations(ui.stops)
                 // A choice that no longer exists after a refresh falls back to "any".
                 val dest = ui.destination?.takeIf { it in destinations }
-                val shown = NearbyBuses.filterByDestination(ui.stops, dest)
+                val shown = NearbyBuses.filter(ui.stops, dest, ui.route?.code)
                 if (destinations.isNotEmpty()) {
                     Select(
                         "Going to",
@@ -113,16 +119,16 @@ fun NearbyPanel(vm: NearbyViewModel) {
                 }
                 val buses = shown.sumOf { it.arrivals?.size ?: 0 }
                 val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(ui.updatedAtMs))
-                val to = if (dest != null) " going to $dest" else ""
+                val to = (ui.route?.let { " on route ${it.label}" } ?: "") + (if (dest != null) " going to $dest" else "")
                 Hint("$buses bus${if (buses == 1) "" else "es"}$to heading to ${shown.size} stop${if (shown.size == 1) "" else "s"}. Updated $time.")
-                shown.forEach { s -> StopCard(s, dest, onRemove = if (s.near.picked) ({ vm.unpick(s.near.stop) }) else null) }
+                shown.forEach { s -> StopCard(s, dest != null || ui.route != null, dest, onRemove = if (s.near.picked) ({ vm.unpick(s.near.stop) }) else null) }
             }
         }
     }
 }
 
 @Composable
-private fun StopCard(s: StopArrivals, dest: String?, onRemove: (() -> Unit)?) {
+private fun StopCard(s: StopArrivals, filtered: Boolean, dest: String?, onRemove: (() -> Unit)?) {
     val t = LocalTokens.current
     Section(null) {
         Row(verticalAlignment = Alignment.Top) {
@@ -133,7 +139,7 @@ private fun StopCard(s: StopArrivals, dest: String?, onRemove: (() -> Unit)?) {
         val arrivals = s.arrivals
         when {
             arrivals == null -> Hint("Couldn't load this stop.")
-            arrivals.isEmpty() -> Hint(if (dest != null) "No live buses to $dest right now." else "No live buses heading here right now.")
+            arrivals.isEmpty() -> Hint(if (filtered) "No matching live buses right now." else "No live buses heading here right now.")
             else -> arrivals.take(MAX_ROWS).forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(color = t.line)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

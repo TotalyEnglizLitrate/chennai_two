@@ -1298,3 +1298,7 @@ label.track-bus input {
   letter-spacing: 0.05em;
   color: var(--muted);
 }
+
+.legend-item .nearby-route-btn {
+  margin-left: 0.3rem;
+}

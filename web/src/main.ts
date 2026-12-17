@@ -575,6 +575,13 @@ async function startMap() {
 
   const stopByCode = new Map(stopList.map((st) => [st.cd, st]));
 
+  // Track a bus: a button to see that route in the Nearby tab.
+  const trackNearbyBtn = document.getElementById("track-nearby") as HTMLButtonElement;
+  let trackedRoute: { code: string; label: string } | null = null;
+  trackNearbyBtn.addEventListener("click", () => {
+    if (trackedRoute) showRouteInNearby(trackedRoute.code, trackedRoute.label);
+  });
+
   /** Draws route shapes + legend (capped at the palette length). Returns a summary, or null if superseded. */
   async function showRouteCodes(
     allCodes: string[],
@@ -582,6 +589,7 @@ async function startMap() {
     pairs?: Map<string, { from: string; to: string }>,
     mode: VehicleMode = "BUS",
   ): Promise<string | null> {
+    trackNearbyBtn.hidden = true;
     const codes = allCodes.slice(0, MAX_OVERLAY_ROUTES);
     const routes = await Promise.all(
       codes.map(async (code) => {
@@ -652,6 +660,15 @@ async function startMap() {
           });
         }
         item.append(book);
+        if (mode === "BUS") {
+          const nearby = document.createElement("button");
+          nearby.type = "button";
+          nearby.className = "book-route nearby-route-btn";
+          nearby.textContent = "Nearby";
+          nearby.title = "Show this route's buses and the stop in the Nearby tab";
+          nearby.addEventListener("click", () => showRouteInNearby(r.code, r.shortName, pair?.from));
+          item.append(nearby);
+        }
         return item;
       }),
     );
@@ -851,6 +868,7 @@ async function startMap() {
     liveBuses.clear();
     stops.setStops([]);
     variantLabel.hidden = true;
+    trackNearbyBtn.hidden = true;
     statusEl.textContent = "";
     hideTicketSection();
     stopSelection.clear();
@@ -1321,15 +1339,49 @@ async function startMap() {
     nearbyDestLabel.hidden = dests.size === 0;
   }
 
-  /** Applies the "Going to" choice to what was loaded; stops stay listed, with fewer (or no) buses. */
+  // Set from a route search: Nearby then shows only this route's buses (at the stops it serves).
+  let nearbyRoute: { code: string; label: string } | null = null;
+  const nearbyRouteBar = document.getElementById("nearby-route-filter")!;
+  function paintNearbyRoute() {
+    nearbyRouteBar.hidden = nearbyRoute === null;
+    document.getElementById("nearby-route-text")!.textContent = nearbyRoute ? `Only route ${nearbyRoute.label}` : "";
+  }
+  document.getElementById("nearby-route-clear")!.addEventListener("click", () => {
+    nearbyRoute = null;
+    paintNearbyRoute();
+    showNearby();
+  });
+
+  /** Applies the route and "Going to" filters to what was loaded; stops stay listed, with fewer (or no) buses. */
   function filteredResults(): NearbyResultRow[] {
     const dest = nearbyDestSel.value;
-    if (!dest) return lastResults;
-    return lastResults.map((r) => ({
-      near: r.near,
-      arrivals: r.arrivals && r.arrivals.filter((a) => a.destination === dest),
-      scheduled: r.scheduled.filter((sc) => sc.destination === dest),
-    }));
+    const route = nearbyRoute?.code;
+    if (!dest && !route) return lastResults;
+    const keep = (x: { destination: string | null; routeCode: string }) => (!dest || x.destination === dest) && (!route || x.routeCode === route);
+    return lastResults.map((r) => ({ near: r.near, arrivals: r.arrivals && r.arrivals.filter(keep), scheduled: r.scheduled.filter(keep) }));
+  }
+
+  /**
+   * From a route search: switch to Nearby showing only this route. When the search began at a known stop,
+   * that stop is watched too (if there's room), so its buses show even if you're not beside it.
+   */
+  function showRouteInNearby(code: string, label: string, fromStopCode?: string) {
+    nearbyRoute = { code, label };
+    nearbyDestSel.value = "";
+    paintNearbyRoute();
+    const from = fromStopCode ? stopByCode.get(fromStopCode) : undefined;
+    if (from && from.vt === "BUS" && !pickedStops.some((s) => s.cd === from.cd)) {
+      if (pickedStops.length < MAX_PICKED_STOPS) {
+        pickedStops = [...pickedStops, from];
+        savePickedStops(pickedStops);
+      } else {
+        nearbySay(`Not watching ${from.nm}: you already watch ${MAX_PICKED_STOPS} stops.`);
+      }
+    }
+    nearbyBackoffUntil = 0;
+    revealResults();
+    showTab("nearby");
+    if (lastResults.length > 0) showNearby(); // show what we have now; the tab then refreshes it
   }
 
   let nearbyLimited = false;
@@ -1338,7 +1390,7 @@ async function startMap() {
     if (nearbyLimited) return "Rate limited by the server; some stops are missing. Retrying in a minute.";
     const count = rows.reduce((n, r) => n + (r.arrivals?.length ?? 0), 0);
     const where = nearbyAt ? ` (within ${NEARBY_RADIUS_M} m of you, or picked)` : "";
-    const dest = nearbyDestSel.value ? ` going to ${nearbyDestSel.value}` : "";
+    const dest = (nearbyRoute ? ` on route ${nearbyRoute.label}` : "") + (nearbyDestSel.value ? ` going to ${nearbyDestSel.value}` : "");
     return `${count} bus${count === 1 ? "" : "es"}${dest} heading to ${rows.length} stop${rows.length === 1 ? "" : "s"}${where}. Updated ${nearbyUpdated}.`;
   }
 
@@ -1408,7 +1460,7 @@ async function startMap() {
         } else if (arrivals.length === 0) {
           const d = document.createElement("div");
           d.className = "hint";
-          d.textContent = nearbyDestSel.value ? `No live buses to ${nearbyDestSel.value} right now.` : "No live buses heading here right now.";
+          d.textContent = nearbyDestSel.value || nearbyRoute ? "No matching live buses right now." : "No live buses heading here right now.";
           box.append(d);
         }
         if (arrivals !== null && arrivals.length > 0) {
@@ -1804,6 +1856,8 @@ async function startMap() {
     stops.setStops(route.stops);
     map.setView([route.startPoint.lat, route.startPoint.lon]);
     statusEl.textContent = `${route.shortName}: ${route.stops.length} stops loaded.`;
+    trackedRoute = { code: routeCode, label: route.shortName };
+    trackNearbyBtn.hidden = false;
     showTicketSection(route);
     startPolling(route, routeCode, myGeneration);
   }

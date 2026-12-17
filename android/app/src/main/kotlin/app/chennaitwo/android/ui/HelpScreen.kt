@@ -55,7 +55,7 @@ private val HELP: List<Pair<String, List<String>>> = listOf(
         "On a booked ticket, “Track bus” puts that bus on the map.",
     ),
     "Nearby" to listOf(
-        "Shows the buses heading to bus stops within 500 m of you, soonest first, refreshed every 30 seconds while the tab is open. It asks for your location when you open it. Under the live buses, a Scheduled list shows timetabled buses that haven't started yet, with the time the timetable gives for that stop. Each bus shows where its route ends; use Going to to keep only the buses heading to one destination.",
+        "Shows the buses heading to bus stops within 500 m of you, soonest first, refreshed every 30 seconds while the tab is open. It asks for your location when you open it. Under the live buses, a Scheduled list shows timetabled buses that haven't started yet, with the time the timetable gives for that stop. Each bus shows where its route ends; use Going to to keep only the buses heading to one destination. From a route search, the Nearby button on a result (or \u201cShow this route in Nearby\u201d when tracking a bus) switches here showing only that route, and watches the stop you searched from; \u201cShow all\u201d clears it.",
         "Add a stop to watch follows a stop anywhere in the city (up to 5, remembered on this device). It works without location, and Remove stops watching it.",
         "Only the closest few stops are queried, to stay within the server's rate limit. If it rate-limits you, the list pauses for about a minute.",
     ),

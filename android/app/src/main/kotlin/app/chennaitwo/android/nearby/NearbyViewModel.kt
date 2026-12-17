@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Set from a route search: Nearby shows only this route's buses. */
+data class RouteFilter(val code: String, val label: String)
+
 data class NearbyUi(
     val stops: List<StopArrivals> = emptyList(),
     val loading: Boolean = false,
@@ -31,6 +34,7 @@ data class NearbyUi(
     val picked: List<StopMasterEntry> = emptyList(),
     /** The "Going to" choice: only buses ending their route here are shown; null shows all. */
     val destination: String? = null,
+    val route: RouteFilter? = null,
     val query: String = "",
     val suggestions: List<StopMasterEntry> = emptyList(),
 )
@@ -58,6 +62,28 @@ class NearbyViewModel(
             if (picked.isNotEmpty()) refresh()
         }
     }
+
+    /**
+     * From a route search: show only [route]'s buses. When the search began at a known stop, that stop is
+     * watched too (if there's room), so its buses show even when the rider isn't beside it.
+     */
+    fun showRoute(route: RouteFilter, from: StopMasterEntry?) {
+        val now = _ui.value.picked
+        val add = from != null && from.vt == "BUS" && now.none { it.cd == from.cd }
+        val room = now.size < NearbyBuses.MAX_PICKED
+        val picked = if (add && room) now + from!! else now
+        _ui.update {
+            it.copy(
+                route = route, destination = null, picked = picked,
+                message = if (add && !room) "Not watching ${from!!.nm}: you already watch ${NearbyBuses.MAX_PICKED} stops." else null,
+            )
+        }
+        if (picked !== now) viewModelScope.launch { settings.setPickedStopCodes(picked.map { it.cd }) }
+        backoffUntilMs = 0
+        refresh()
+    }
+
+    fun clearRoute() = _ui.update { it.copy(route = null) }
 
     fun setDestination(dest: String?) = _ui.update { it.copy(destination = dest) }
 

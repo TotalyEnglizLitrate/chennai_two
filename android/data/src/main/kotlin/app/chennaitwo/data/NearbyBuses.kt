@@ -138,10 +138,17 @@ object NearbyBuses {
         stops.flatMap { s -> s.arrivals.orEmpty().mapNotNull { it.destination } + s.scheduled.mapNotNull { it.destination } }
             .distinct().sortedBy { it.lowercase() }
 
-    /** Keeps only the buses heading to [dest] (everything when null). Stops stay listed, with fewer or no buses. */
-    fun filterByDestination(stops: List<StopArrivals>, dest: String?): List<StopArrivals> =
-        if (dest == null) stops
-        else stops.map { s -> s.copy(arrivals = s.arrivals?.filter { it.destination == dest }, scheduled = s.scheduled.filter { it.destination == dest }) }
+    /**
+     * Keeps only the buses on [routeCode] and/or heading to [dest] (null means no restriction on that).
+     * Stops stay listed, with fewer or no buses.
+     */
+    fun filter(stops: List<StopArrivals>, dest: String?, routeCode: String? = null): List<StopArrivals> {
+        if (dest == null && routeCode == null) return stops
+        fun keep(d: String?, code: String) = (dest == null || d == dest) && (routeCode == null || code == routeCode)
+        return stops.map { s ->
+            s.copy(arrivals = s.arrivals?.filter { keep(it.destination, it.routeCode) }, scheduled = s.scheduled.filter { keep(it.destination, it.routeCode) })
+        }
+    }
 
     /** "Due" under a minute, "7 min", "1 h 5 min". */
     fun formatEta(seconds: Long): String {

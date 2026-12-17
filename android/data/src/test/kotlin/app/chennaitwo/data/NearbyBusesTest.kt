@@ -99,9 +99,20 @@ class NearbyBusesTest {
         )
         val stop = StopArrivals(WatchedStop(stop("s", 0.0), 0.0), NearbyBuses.arrivalsFrom(routes) { names[it]?.let(NearbyBuses::destinationOf) })
         assertEquals(listOf("Broadway", "Tambaram"), NearbyBuses.destinations(listOf(stop)))
-        val only = NearbyBuses.filterByDestination(listOf(stop), "Tambaram").single()
+        val only = NearbyBuses.filter(listOf(stop), "Tambaram").single()
         assertEquals(listOf("X"), only.arrivals!!.map { it.vehicleNumber })
-        assertEquals(2, NearbyBuses.filterByDestination(listOf(stop), null).single().arrivals!!.size)
+        assertEquals(2, NearbyBuses.filter(listOf(stop), null).single().arrivals!!.size)
+    }
+
+    @Test
+    fun aRouteFilterKeepsOnlyThatRoutesBuses() {
+        val routes = listOf(
+            PassingRoute("r1", "19", liveVehicles = listOf(vehicle("X", 100))),
+            PassingRoute("r2", "7H", liveVehicles = listOf(vehicle("Y", 200))),
+        )
+        val stop = StopArrivals(WatchedStop(stop("s", 0.0), 0.0), NearbyBuses.arrivalsFrom(routes))
+        assertEquals(listOf("Y"), NearbyBuses.filter(listOf(stop), null, "r2").single().arrivals!!.map { it.vehicleNumber })
+        assertTrue(NearbyBuses.filter(listOf(stop), "nowhere", "r2").single().arrivals!!.isEmpty())
     }
 
     @Test
