@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -302,6 +304,15 @@ fun MapScreen(
         }
     }
     var controller by remember { mutableStateOf<StopsMapController?>(null) }
+    // Warm-up ends once the map has gone idle with its style applied, or after a few seconds regardless.
+    var warming by remember { mutableStateOf(true) }
+    val controllerReady by rememberUpdatedState(controller != null)
+    DisposableEffect(mapView) {
+        val onIdle = MapView.OnDidBecomeIdleListener { if (controllerReady) warming = false }
+        mapView.addOnDidBecomeIdleListener(onIdle)
+        onDispose { mapView.removeOnDidBecomeIdleListener(onIdle) }
+    }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(6_000); warming = false }
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -453,8 +464,15 @@ fun MapScreen(
                 Sheet.FULL -> maxHeight - handleH - tabBarH
             }
             val mapHeight by animateDpAsState(target, label = "map-drawer")
+            // While the map warms up (style and first tiles loading, unseen) it lays out at full size under the
+            // closed drawer; after that it resizes with the drawer as normal, and keeps a 1 dp sliver when
+            // closed so its surface is never torn down and it is ready the moment the drawer opens.
+            val fullMapH = maxHeight - handleH - tabBarH
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height(mapHeight).clipToBounds()) {
+                Box(
+                    Modifier.fillMaxWidth().height(maxOf(mapHeight, 1.dp)).clipToBounds()
+                        .then(if (warming) Modifier.wrapContentHeight(Alignment.Top, unbounded = true).height(fullMapH) else Modifier),
+                ) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
                 // Which kinds of stop the map shows.
                 ModeToggleStrip(modes, Modifier.align(Alignment.TopStart).padding(12.dp), vm::toggleMode)

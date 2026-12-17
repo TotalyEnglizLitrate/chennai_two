@@ -19,8 +19,11 @@ import app.chennaitwo.data.RouteMasterRepository
 import app.chennaitwo.data.RouteSearch
 import app.chennaitwo.data.StopIndex
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import org.maplibre.android.MapLibre
 
 /** Hand-wired dependencies; small enough not to need a DI framework. */
@@ -49,8 +52,12 @@ class ChennaiTwoApp : Application() {
     val routeMaster by lazy { RouteMasterRepository(client, FileRouteMasterCache(File(filesDir, "route-master.json"))) }
 
     /** The bundled stop list (copied from web/public/stops.json at build time). Parsed off the main thread. */
-    suspend fun loadStops(): StopIndex = withContext(Dispatchers.Default) {
-        StopIndex.parse(assets.open("stops.json").bufferedReader().use { it.readText() })
+    suspend fun loadStops(): StopIndex = stopIndex.await()
+
+    /** Started at launch, off the main thread, so the map's stops are ready by the time the screen asks. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val stopIndex: Deferred<StopIndex> by lazy {
+        appScope.async { StopIndex.parse(assets.open("stops.json").bufferedReader().use { it.readText() }) }
     }
 
     override fun onCreate() {
@@ -64,6 +71,7 @@ class ChennaiTwoApp : Application() {
             ),
         )
         auth = AuthRepository(client, sessionStore)
+        stopIndex // start parsing the stop list now
     }
 
     private companion object {
