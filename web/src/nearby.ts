@@ -8,9 +8,16 @@ export const NEARBY_RADIUS_M = 500;
  */
 export const NEARBY_MAX_STOPS = 8;
 
+/** Most stops the rider can pin; they're queried on top of the nearby ones, so the cap keeps the fan-out small. */
+export const MAX_PICKED_STOPS = 5;
+const PICKED_KEY = "nearby-picked-stops";
+
 export interface NearbyStop {
   stop: StopMasterEntry;
-  distanceM: number;
+  /** From the rider; null when their location isn't known. */
+  distanceM: number | null;
+  /** Chosen by the rider rather than found by distance. */
+  picked?: boolean;
 }
 
 /** Great-circle distance in metres. */
@@ -30,13 +37,44 @@ export function stopsWithin(
   radiusM = NEARBY_RADIUS_M,
   limit = NEARBY_MAX_STOPS,
 ): NearbyStop[] {
-  const found: NearbyStop[] = [];
+  const found: { stop: StopMasterEntry; distanceM: number }[] = [];
   for (const stop of stops) {
     if (stop.vt !== "BUS") continue;
     const d = distanceM(at, { lat: stop.lt, lon: stop.ln });
     if (d <= radiusM) found.push({ stop, distanceM: d });
   }
   return found.sort((a, b) => a.distanceM - b.distanceM).slice(0, limit);
+}
+
+/**
+ * What to query: the picked stops first (in the order picked), then the stops within the radius of [at]
+ * that aren't already picked. A picked stop gets its distance when [at] is known.
+ */
+export function stopsToQuery(stops: StopMasterEntry[], at: LatLon | undefined, picked: StopMasterEntry[]): NearbyStop[] {
+  const pinned: NearbyStop[] = picked.map((stop) => ({
+    stop,
+    distanceM: at ? distanceM(at, { lat: stop.lt, lon: stop.ln }) : null,
+    picked: true,
+  }));
+  if (!at) return pinned;
+  const have = new Set(picked.map((s) => s.cd));
+  return [...pinned, ...stopsWithin(stops, at).filter((n) => !have.has(n.stop.cd))];
+}
+
+/** Picked stop codes survive reloads; unknown codes (a stop list update) are dropped. */
+export function loadPickedStops(stops: StopMasterEntry[]): StopMasterEntry[] {
+  try {
+    const codes: unknown = JSON.parse(localStorage.getItem(PICKED_KEY) ?? "[]");
+    if (!Array.isArray(codes)) return [];
+    const byCode = new Map(stops.map((s) => [s.cd, s]));
+    return codes.flatMap((c) => (typeof c === "string" && byCode.has(c) ? [byCode.get(c)!] : [])).slice(0, MAX_PICKED_STOPS);
+  } catch {
+    return [];
+  }
+}
+
+export function savePickedStops(picked: StopMasterEntry[]) {
+  localStorage.setItem(PICKED_KEY, JSON.stringify(picked.map((s) => s.cd)));
 }
 
 export interface Arrival {

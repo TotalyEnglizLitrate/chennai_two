@@ -13,7 +13,7 @@ import {
 } from "./map.js";
 import { loadRouteMaster, type RouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
-import { arrivalsFrom, formatDistance, formatEta, stopsWithin, NEARBY_RADIUS_M, type Arrival, type NearbyStop } from "./nearby.js";
+import { arrivalsFrom, formatDistance, formatEta, loadPickedStops, savePickedStops, stopsToQuery, MAX_PICKED_STOPS, NEARBY_RADIUS_M, type Arrival, type NearbyStop } from "./nearby.js";
 import { logBooking } from "./debugLog.js";
 import QRCode from "qrcode";
 
@@ -1251,7 +1251,7 @@ async function startMap() {
     showTab("tickets");
   });
 
-  // --- nearby: buses heading to stops within 500 m ---
+  // --- nearby: buses heading to stops within 500 m, plus stops the rider picks ---
   // One stop-routes call per stop (the closest few only), refreshed while the tab is open and visible.
 
   const NEARBY_REFRESH_MS = 30_000;
@@ -1262,6 +1262,23 @@ async function startMap() {
   let nearbyAt: { lat: number; lon: number } | undefined;
   let nearbyBusy = false;
   let nearbyBackoffUntil = 0;
+  let pickedStops = loadPickedStops(stopList);
+  const nearbyStopInput = document.getElementById("nearby-stop-input") as HTMLInputElement;
+  wireStopAutocomplete(
+    nearbyStopInput,
+    document.getElementById("nearby-stop-suggestions")!,
+    stopList,
+    (stop: StopMasterEntry) => {
+      nearbyStopInput.value = "";
+      if (pickedStops.some((s) => s.cd === stop.cd)) return nearbySay("That stop is already on the list.");
+      if (pickedStops.length >= MAX_PICKED_STOPS) return nearbySay(`You can watch up to ${MAX_PICKED_STOPS} stops. Remove one first.`);
+      pickedStops = [...pickedStops, stop];
+      savePickedStops(pickedStops);
+      nearbyBackoffUntil = 0; // an explicit action; don't make it wait out an earlier 429
+      void loadNearby();
+    },
+    (stop) => stop.vt === "BUS",
+  );
 
   function nearbySay(text: string) {
     nearbyStatusEl.textContent = text;
@@ -1278,8 +1295,21 @@ async function startMap() {
         name.textContent = near.stop.pf ? `${near.stop.nm} — ${near.stop.pf}` : near.stop.nm; // stop data: textContent only
         const dist = document.createElement("span");
         dist.className = "hint";
-        dist.textContent = formatDistance(near.distanceM);
+        dist.textContent = near.distanceM === null ? "" : formatDistance(near.distanceM);
         head.append(name, dist);
+        if (near.picked) {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "nearby-remove";
+          remove.textContent = "Remove";
+          remove.setAttribute("aria-label", `Stop watching ${near.stop.nm}`);
+          remove.addEventListener("click", () => {
+            pickedStops = pickedStops.filter((s) => s.cd !== near.stop.cd);
+            savePickedStops(pickedStops);
+            void loadNearby();
+          });
+          head.append(remove);
+        }
         box.append(head);
         if (arrivals === null) {
           const d = document.createElement("div");
@@ -1314,12 +1344,12 @@ async function startMap() {
   }
 
   async function loadNearby() {
-    if (nearbyBusy || !nearbyAt || !signedIn) return;
+    if (nearbyBusy || !signedIn) return;
     if (Date.now() < nearbyBackoffUntil) return;
-    const near = stopsWithin(stopList, nearbyAt);
+    const near = stopsToQuery(stopList, nearbyAt, pickedStops);
     if (near.length === 0) {
       nearbyListEl.replaceChildren();
-      nearbySay(`No bus stops within ${NEARBY_RADIUS_M} m of you.`);
+      if (nearbyAt) nearbySay(`No bus stops within ${NEARBY_RADIUS_M} m of you. Add a stop above to watch it.`);
       return;
     }
     nearbyBusy = true;
@@ -1345,7 +1375,7 @@ async function startMap() {
         nearbySay("Rate limited by the server; some stops are missing. Retrying in a minute.");
       } else {
         const count = results.reduce((n, r) => n + (r.arrivals?.length ?? 0), 0);
-        nearbySay(`${count} bus${count === 1 ? "" : "es"} heading to ${near.length} stop${near.length === 1 ? "" : "s"} within ${NEARBY_RADIUS_M} m. Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`);
+        nearbySay(`${count} bus${count === 1 ? "" : "es"} heading to ${near.length} stop${near.length === 1 ? "" : "s"}${nearbyAt ? ` (within ${NEARBY_RADIUS_M} m of you, or picked)` : ""}. Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`);
       }
     } finally {
       nearbyBusy = false;
@@ -1355,19 +1385,24 @@ async function startMap() {
 
   /** One browser location fix (the permission prompt appears here), then load. */
   function locateNearby() {
-    if (!("geolocation" in navigator)) return nearbySay("This browser can't share your location.");
+    if (!("geolocation" in navigator)) {
+      void loadNearby();
+      return nearbySay("This browser can't share your location.");
+    }
     nearbySay("Finding your location…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         nearbyAt = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         void loadNearby();
       },
-      (err) =>
+      (err) => {
+        void loadNearby(); // picked stops don't need a location
         nearbySay(
           err.code === err.PERMISSION_DENIED
             ? "Location is blocked for this site. Allow it in your browser's site settings to see nearby buses."
             : "Couldn't work out where you are. Check that location is turned on for your device.",
-        ),
+        );
+      },
       { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 },
     );
   }

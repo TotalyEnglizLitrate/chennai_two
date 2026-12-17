@@ -29,11 +29,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.chennaitwo.android.map.UserLocation
+import app.chennaitwo.android.ui.Field
 import app.chennaitwo.android.ui.Hint
 import app.chennaitwo.android.ui.LocalTokens
 import app.chennaitwo.android.ui.PlainButton
 import app.chennaitwo.android.ui.PrimaryButton
 import app.chennaitwo.android.ui.Section
+import app.chennaitwo.android.ui.Suggestions
 import app.chennaitwo.data.NearbyBuses
 import app.chennaitwo.data.StopArrivals
 import app.chennaitwo.data.label
@@ -43,7 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Buses heading to the stops within 500 m. Location is read, and the list refreshed every 30 s, only while
+ * Buses heading to the stops within 500 m, and to stops the rider picks (those need no location). Location is read, and the list refreshed every 30 s, only while
  * this panel is on screen and the app is visible.
  */
 @Composable
@@ -58,10 +60,9 @@ fun NearbyPanel(vm: NearbyViewModel) {
     }
 
     LaunchedEffect(permitted) {
-        if (!permitted) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             gpsOn = UserLocation.enabled(context)
-            launch { UserLocation.fixes(context).collect { vm.onFix(it.lat, it.lon) } }
+            if (permitted) launch { UserLocation.fixes(context).collect { vm.onFix(it.lat, it.lon) } }
             launch {
                 while (true) {
                     vm.refresh()
@@ -74,38 +75,46 @@ fun NearbyPanel(vm: NearbyViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Buses near you", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp))
-            if (permitted) PlainButton(if (ui.loading) "Loading…" else "Refresh", { vm.refresh() }, enabled = !ui.loading)
+            PlainButton(if (ui.loading) "Loading…" else "Refresh", { vm.refresh() }, enabled = !ui.loading)
         }
+        Field(
+            "Add a stop to watch",
+            ui.query,
+            vm::onQuery,
+            placeholder = if (ui.picked.size >= NearbyBuses.MAX_PICKED) "Remove a stop to add another" else "Type a bus stop name",
+            enabled = ui.picked.size < NearbyBuses.MAX_PICKED,
+        )
+        Suggestions(ui.suggestions.map { it.label }, onPick = { vm.pick(ui.suggestions[it]) })
+        if (!permitted) {
+            Hint("Allow precise location to also see buses heading to the stops within 500 m of you.")
+            PrimaryButton("Allow location", {
+                ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            })
+        } else if (!gpsOn) {
+            Hint("Turn on location in your device settings to also see buses near you.")
+        }
+        ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
         when {
-            !permitted -> {
-                Hint("Allow precise location to see buses heading to the stops within 500 m of you.")
-                PrimaryButton("Allow location", {
-                    ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                })
-            }
-            !gpsOn -> Hint("Turn on location in your device settings to see nearby buses.")
-            !ui.loaded -> Hint(if (ui.message != null) ui.message!! else "Finding your location…")
+            !ui.loaded -> if (ui.picked.isNotEmpty() || (permitted && gpsOn)) Hint("Loading…")
+            ui.stops.isEmpty() -> Hint(if (permitted && gpsOn) "No bus stops within 500 m of you. Add a stop above to watch it." else "Add a stop above to see its incoming buses.")
             else -> {
-                ui.message?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-                if (ui.stops.isEmpty()) Hint("No bus stops within 500 m of you.")
-                else {
-                    val buses = ui.stops.sumOf { it.arrivals?.size ?: 0 }
-                    val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(ui.updatedAtMs))
-                    Hint("$buses bus${if (buses == 1) "" else "es"} heading to ${ui.stops.size} stop${if (ui.stops.size == 1) "" else "s"} within 500 m. Updated $time.")
-                    ui.stops.forEach { StopCard(it) }
-                }
+                val buses = ui.stops.sumOf { it.arrivals?.size ?: 0 }
+                val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(ui.updatedAtMs))
+                Hint("$buses bus${if (buses == 1) "" else "es"} heading to ${ui.stops.size} stop${if (ui.stops.size == 1) "" else "s"}. Updated $time.")
+                ui.stops.forEach { s -> StopCard(s, onRemove = if (s.near.picked) ({ vm.unpick(s.near.stop) }) else null) }
             }
         }
     }
 }
 
 @Composable
-private fun StopCard(s: StopArrivals) {
+private fun StopCard(s: StopArrivals, onRemove: (() -> Unit)?) {
     val t = LocalTokens.current
     Section(null) {
         Row(verticalAlignment = Alignment.Top) {
             Text(s.near.stop.label, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(NearbyBuses.formatDistance(s.near.distanceM), Modifier.padding(start = 8.dp), fontSize = 12.5.sp, color = t.muted)
+            s.near.distanceM?.let { Text(NearbyBuses.formatDistance(it), Modifier.padding(start = 8.dp), fontSize = 12.5.sp, color = t.muted) }
+            if (onRemove != null) PlainButton("Remove", onRemove, Modifier.padding(start = 8.dp))
         }
         val arrivals = s.arrivals
         when {

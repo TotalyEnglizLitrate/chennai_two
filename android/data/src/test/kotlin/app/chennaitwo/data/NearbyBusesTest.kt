@@ -51,6 +51,24 @@ class NearbyBusesTest {
     }
 
     @Test
+    fun pickedStopsComeFirstAndAreNotRepeatedAmongTheNearbyOnes() {
+        val stops = listOf(stop("a", 0.001), stop("b", 0.002), stop("far", 0.05))
+        val got = NearbyBuses.stopsToQuery(stops, 13.0, 80.0, listOf(stops[2], stops[0]))
+        assertEquals(listOf("far", "a", "b"), got.map { it.stop.cd })
+        assertEquals(listOf(true, true, false), got.map { it.picked })
+        assertTrue(got.all { it.distanceM != null })
+    }
+
+    @Test
+    fun pickedStopsWorkWithoutALocation() {
+        val stops = listOf(stop("a", 0.001), stop("b", 0.002))
+        val got = NearbyBuses.stopsToQuery(stops, null, null, listOf(stops[1]))
+        assertEquals(listOf("b"), got.map { it.stop.cd })
+        assertNull(got.single().distanceM)
+        assertTrue(NearbyBuses.stopsToQuery(stops, null, null, emptyList()).isEmpty())
+    }
+
+    @Test
     fun formatsEtas() {
         assertEquals("Due", NearbyBuses.formatEta(40))
         assertEquals("7 min", NearbyBuses.formatEta(420))

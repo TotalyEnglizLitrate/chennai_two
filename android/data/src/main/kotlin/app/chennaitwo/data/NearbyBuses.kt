@@ -18,6 +18,9 @@ import kotlin.math.sqrt
 /** A bus stop near the rider, with how far away it is. */
 data class NearbyStop(val stop: StopMasterEntry, val distanceM: Double)
 
+/** A stop being watched: found near the rider, or picked by them ([distanceM] is null when their location is unknown). */
+data class WatchedStop(val stop: StopMasterEntry, val distanceM: Double?, val picked: Boolean = false)
+
 /** One bus still to reach a stop. */
 data class Arrival(
     val routeCode: String,
@@ -28,7 +31,7 @@ data class Arrival(
 )
 
 /** A nearby stop and its incoming buses; [arrivals] is null when that stop's call failed. */
-data class StopArrivals(val near: NearbyStop, val arrivals: List<Arrival>?)
+data class StopArrivals(val near: WatchedStop, val arrivals: List<Arrival>?)
 
 object NearbyBuses {
     const val RADIUS_M = 500.0
@@ -39,6 +42,9 @@ object NearbyBuses {
      */
     const val MAX_STOPS = 8
     const val REFRESH_MS = 30_000L
+
+    /** Most stops the rider can pick; they're queried on top of the nearby ones, so the cap keeps the fan-out small. */
+    const val MAX_PICKED = 5
 
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6_371_000.0
@@ -63,6 +69,18 @@ object NearbyBuses {
             .sortedBy { it.distanceM }
             .take(limit)
             .toList()
+
+    /**
+     * What to query: the picked stops first (in the order picked), then the bus stops within the radius of
+     * the point (when known) that aren't already picked.
+     */
+    fun stopsToQuery(stops: List<StopMasterEntry>, lat: Double?, lon: Double?, picked: List<StopMasterEntry>): List<WatchedStop> {
+        val located = lat != null && lon != null
+        val pinned = picked.map { WatchedStop(it, if (located) distanceM(lat!!, lon!!, it.lt, it.ln) else null, picked = true) }
+        if (!located) return pinned
+        val have = picked.mapTo(HashSet()) { it.cd }
+        return pinned + stopsWithin(stops, lat!!, lon!!).filter { it.stop.cd !in have }.map { WatchedStop(it.stop, it.distanceM) }
+    }
 
     /** Live buses still to reach the stop, soonest first. Routes that end at the stop, and vehicles without an ETA, are left out. */
     fun arrivalsFrom(routes: List<PassingRoute>): List<Arrival> =
@@ -95,12 +113,17 @@ sealed interface NearbyResult {
 
 class NearbyRepository(private val client: ChennaiOneClient) {
     /**
-     * Incoming buses at the bus stops within [NearbyBuses.RADIUS_M] of the point. A stop whose call failed
+     * Incoming buses at the [picked] stops and the bus stops within [NearbyBuses.RADIUS_M] of the point (if there is one). A stop whose call failed
      * comes back with null arrivals instead of failing the lot; a 429 anywhere reports how long to wait.
      * Only an invalid token aborts, so the caller can sign the rider out.
      */
-    suspend fun load(stops: List<StopMasterEntry>, lat: Double, lon: Double): NearbyResult {
-        val near = NearbyBuses.stopsWithin(stops, lat, lon)
+    suspend fun load(
+        stops: List<StopMasterEntry>,
+        lat: Double?,
+        lon: Double?,
+        picked: List<StopMasterEntry> = emptyList(),
+    ): NearbyResult {
+        val near = NearbyBuses.stopsToQuery(stops, lat, lon, picked)
         var expired = false
         var limitedMs: Long? = null
         val out = coroutineScope {

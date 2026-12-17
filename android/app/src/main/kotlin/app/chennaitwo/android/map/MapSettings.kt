@@ -35,4 +35,13 @@ class MapSettings(context: Context) {
     suspend fun setTheme(theme: MapTheme) {
         ds.edit { it[key] = theme.name }
     }
+
+    private val pickedKey = stringPreferencesKey("nearby_picked_stops")
+
+    /** Codes of the stops the rider watches on the Nearby tab, in the order picked. */
+    val pickedStopCodes: Flow<List<String>> = ds.data.map { p -> p[pickedKey]?.split(',')?.filter { it.isNotBlank() }.orEmpty() }
+
+    suspend fun setPickedStopCodes(codes: List<String>) {
+        ds.edit { it[pickedKey] = codes.joinToString(",") }
+    }
 }

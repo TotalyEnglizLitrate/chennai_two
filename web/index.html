@@ -150,7 +150,12 @@
             <h2>Buses near you</h2>
             <button id="nearby-refresh" type="button">Refresh</button>
           </div>
-          <p id="nearby-status" class="hint">Buses heading to stops within 500 m of you, soonest first.</p>
+          <label>
+            Add a stop to watch
+            <input id="nearby-stop-input" type="text" placeholder="Type a bus stop name" autocomplete="off" />
+            <div id="nearby-stop-suggestions" class="suggestions" hidden></div>
+          </label>
+          <p id="nearby-status" class="hint">Buses heading to stops within 500 m of you, and any stops you add, soonest first.</p>
           <div id="nearby-list"></div>
         </div>
 
