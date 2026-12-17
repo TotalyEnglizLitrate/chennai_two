@@ -31,6 +31,8 @@ data class JourneyPlan(
     val bookableLegs: List<InitiatedLeg>,
     /** A Subway/MRTS leg is present: it can't be booked from here and is skipped. */
     val hasSubway: Boolean,
+    /** A Taxi/auto leg is present: ride-hailing is booked in the official app, so it is skipped too. */
+    val hasRide: Boolean = false,
     /** The tightest cap among the bookable legs (bus 4, metro 5): every leg gets the same count. */
     val maxQuantity: Int,
 ) {
@@ -70,12 +72,17 @@ class BookingRepository(private val client: ChennaiOneClient) {
 
         fun clampQuantity(q: Int) = q.coerceIn(1, MAX_TICKETS)
 
+        private val RIDE = Regex("taxi|auto|cab|rickshaw", RegexOption.IGNORE_CASE)
+
+        /** Taxi and auto legs are ride-hailing bookings only the official app can make. */
+        fun isRide(travelMode: String) = RIDE.containsMatchIn(travelMode)
+
         fun plan(journey: InitiatedJourney): JourneyPlan {
             val bookable = journey.legs.filter {
-                it.travelMode != "Subway" && it.bookingAllowed && !it.legExtraInfo?.contents?.categories.isNullOrEmpty()
+                it.travelMode != "Subway" && !isRide(it.travelMode) && it.bookingAllowed && !it.legExtraInfo?.contents?.categories.isNullOrEmpty()
             }
             val cap = bookable.minOfOrNull { MaxTickets.forMode(it.travelMode) ?: MAX_TICKETS } ?: MAX_TICKETS
-            return JourneyPlan(bookable, journey.legs.any { it.travelMode == "Subway" }, cap)
+            return JourneyPlan(bookable, journey.legs.any { it.travelMode == "Subway" }, maxQuantity = cap, hasRide = journey.legs.any { isRide(it.travelMode) })
         }
 
         /** Tickets exist once a non-Walk, non-Taxi leg has left "Initial". */

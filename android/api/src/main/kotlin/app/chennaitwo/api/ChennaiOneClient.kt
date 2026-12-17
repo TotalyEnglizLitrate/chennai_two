@@ -333,11 +333,13 @@ class ChennaiOneClient(
             val category = leg.legExtraInfo?.contents?.categories?.firstOrNull()
             val cris = if (leg.travelMode == "Subway") subwayResponses[leg.order] else null
             val unbookableSubway = leg.travelMode == "Subway" && cris == null
+            // Taxi/auto legs are ride-hailing bookings made in the official app: never pick a category for one.
+            val ride = Regex("taxi|auto|cab|rickshaw", RegexOption.IGNORE_CASE).containsMatchIn(leg.travelMode)
             JourneyConfirmElement(
                 journeyLegOrder = leg.order,
                 skipBooking = unbookableSubway,
                 categorySelectionReq =
-                    if (leg.bookingAllowed && category != null && !unbookableSubway)
+                    if (leg.bookingAllowed && category != null && !unbookableSubway && !ride)
                         listOf(CategorySelection(category.categoryId, quantity))
                     else emptyList(),
                 crisSdkResponse = cris,

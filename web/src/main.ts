@@ -63,6 +63,12 @@ const statusEl = document.getElementById("status")!;
 const loginStatusEl = document.getElementById("login-status")!;
 
 const loginDialog = document.getElementById("login-dialog") as HTMLDialogElement;
+/** Taxi and auto legs are ride-hailing bookings only the official app can make. */
+const isRideLeg = (travelMode: string) => /taxi|auto|cab|rickshaw/i.test(travelMode);
+const rideUnsupportedDialog = document.getElementById("ride-unsupported") as HTMLDialogElement;
+for (const id of ["ride-unsupported-close", "ride-unsupported-ok"]) {
+  document.getElementById(id)!.addEventListener("click", () => rideUnsupportedDialog.close());
+}
 const trainUnsupportedDialog = document.getElementById("train-unsupported") as HTMLDialogElement;
 for (const id of ["train-unsupported-close", "train-unsupported-ok"]) {
   document.getElementById(id)!.addEventListener("click", () => trainUnsupportedDialog.close());
@@ -962,6 +968,7 @@ async function startMap() {
     // Train (Subway/MRTS) legs need a CRIS UTS SDK token this web client can't produce (see
     // confirmJourney's doc comment) — they're priced here but skipped when booking, not bought.
     if (l.travelMode === "Subway") return `  Train: ${inr(l.estimatedMaxFare)} — not bookable from this site, buy separately`;
+    if (isRideLeg(l.travelMode)) return `  ${l.travelMode}: not bookable from this site, book it in the official Chennai One app`;
     const bookable = l.bookingAllowed && !!l.legExtraInfo?.contents.categories?.length;
     return `  ${l.travelMode}: ${bookable ? inr(l.estimatedMaxFare) : "no ticket needed"}`;
   }
@@ -972,13 +979,17 @@ async function startMap() {
       journeyStatusEl.textContent = "Pricing journey...";
       const j = await client.initiateJourney(journeyId);
       logBooking("initiate", j);
-      const bookableLegs = j.legs.filter((l) => l.travelMode !== "Subway" && l.bookingAllowed && l.legExtraInfo?.contents.categories?.length);
+      const bookableLegs = j.legs.filter((l) => l.travelMode !== "Subway" && !isRideLeg(l.travelMode) && l.bookingAllowed && l.legExtraInfo?.contents.categories?.length);
       const hasSubway = j.legs.some((l) => l.travelMode === "Subway");
+      const hasRide = j.legs.some((l) => isRideLeg(l.travelMode));
       if (bookableLegs.length === 0) {
         if (hasSubway) trainUnsupportedDialog.showModal();
+        else if (hasRide) rideUnsupportedDialog.showModal();
         journeyStatusEl.textContent = hasSubway
           ? "This journey's only ticket is a train (MRTS/suburban) leg, which this site can't book — buy it separately."
-          : "Nothing in that journey can be booked as a ticket.";
+          : hasRide
+            ? "This journey's only bookable leg is a taxi or auto ride, which this site can't book — use the official Chennai One app."
+            : "Nothing in that journey can be booked as a ticket.";
         return;
       }
       journeyStatusEl.textContent = "";

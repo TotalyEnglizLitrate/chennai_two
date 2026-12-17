@@ -157,6 +157,7 @@ private fun StopPicker(label: String, s: TicketSheet, selected: String, onSelect
 private fun legLine(l: InitiatedLeg): String = when {
     // Train legs need a CRIS SDK token only the official app can produce: priced here, skipped when booking.
     l.travelMode == "Subway" -> "Train: ${inr(l.estimatedMaxFare)}, not bookable here (buy it in the Chennai One app)"
+    app.chennaitwo.data.BookingRepository.isRide(l.travelMode) -> "${l.travelMode}: not bookable here (book it in the Chennai One app)"
     l.bookingAllowed && !l.legExtraInfo?.contents?.categories.isNullOrEmpty() -> "${l.travelMode}: ${inr(l.estimatedMaxFare)}"
     else -> "${l.travelMode}: no ticket needed"
 }

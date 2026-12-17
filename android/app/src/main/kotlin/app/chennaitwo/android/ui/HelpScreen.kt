@@ -47,7 +47,7 @@ private val HELP: List<Pair<String, List<String>>> = listOf(
     ),
     "Buy a ticket" to listOf(
         "From a result, choose where to get on and off, the bus type and the number of tickets (up to 4), then Check fare.",
-        "Pay and book charges real money to your Chennai One account; the payment happens on the official hosted page. Check the fare first. Train tickets can't be bought here.",
+        "Pay and book charges real money to your Chennai One account; the payment happens on the official hosted page. Check the fare first. Train tickets and taxi or auto rides can't be booked here.",
     ),
     "My tickets" to listOf(
         "Active tickets are listed first, with a count on the tab. Past and expired ones are folded away. Refresh reloads the list.",

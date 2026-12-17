@@ -268,7 +268,7 @@
       <h3 class="about-sub">Buy a ticket</h3>
       <ul class="about-disclaimers">
         <li>From a result, choose where to get on and off, the bus type and the number of tickets (up to 4), then Check fare.</li>
-        <li>Pay and book charges real money to your Chennai One account; the payment happens on the official hosted page. Check the fare first. Train tickets can't be bought here.</li>
+        <li>Pay and book charges real money to your Chennai One account; the payment happens on the official hosted page. Check the fare first. Train tickets and taxi or auto rides can't be booked here.</li>
       </ul>
       <h3 class="about-sub">My tickets</h3>
       <ul class="about-disclaimers">
@@ -313,7 +313,7 @@
         <li>Unofficial. Not affiliated with, endorsed by or supported by CUMTA, MTC or the makers of Chennai One. The names and branding belong to their owners.</li>
         <li>It talks to the Chennai One backend through a reverse-engineered API, which can change or stop working at any time.</li>
         <li>Booking charges real money to your Chennai One account. Check the fare before you pay; payment happens on the official hosted page.</li>
-        <li>Train (MRTS/suburban) tickets can't be bought here.</li>
+        <li>Train (MRTS/suburban) tickets and taxi or auto rides can't be booked here.</li>
         <li>Live bus positions and arrival times come from the backend and can be late or wrong.</li>
         <li>"Search places" sends the text you typed, and nothing else, straight from your browser to OpenStreetMap's Nominatim service, only when you ask for it.</li>
         <li>Your number, login code and session token pass through the server hosting this site, so prefer the Android app or hosting your own.</li>
@@ -334,6 +334,18 @@
       reach. Buy that leg in the official app instead.</p>
       <div class="slide-nav">
         <button id="train-unsupported-ok" class="primary" type="button">OK</button>
+      </div>
+    </dialog>
+
+    <dialog id="ride-unsupported" aria-labelledby="ride-unsupported-title">
+      <div class="dialog-head">
+        <h2 id="ride-unsupported-title">Taxi and auto rides aren't supported</h2>
+        <button id="ride-unsupported-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p>Bus and metro book fine here, but taxi and auto legs are ride-hailing bookings made through
+      the official Chennai One app, which this site can't make. Book that leg in the official app instead.</p>
+      <div class="slide-nav">
+        <button id="ride-unsupported-ok" class="primary" type="button">OK</button>
       </div>
     </dialog>
 

@@ -398,11 +398,13 @@ export class ChennaiOneClient {
         const category = leg.legExtraInfo?.contents.categories?.[0];
         const crisSdkResponse = leg.travelMode === "Subway" ? subwayResponses?.[leg.order] : undefined;
         const unbookableSubway = leg.travelMode === "Subway" && !crisSdkResponse;
+        // Taxi/auto legs are ride-hailing bookings made in the official app: never pick a category for one.
+        const ride = /taxi|auto|cab|rickshaw/i.test(leg.travelMode);
         return {
           journeyLegOrder: leg.order,
           skipBooking: unbookableSubway,
           categorySelectionReq:
-            leg.bookingAllowed && category && !unbookableSubway
+            leg.bookingAllowed && category && !unbookableSubway && !ride
               ? [{ quoteCategoryId: category.categoryId, quantity }]
               : [],
           ...(crisSdkResponse ? { crisSdkResponse } : {}),

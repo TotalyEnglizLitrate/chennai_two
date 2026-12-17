@@ -33,7 +33,7 @@ private val DISCLAIMERS = listOf(
     "Unofficial. Not affiliated with, endorsed by or supported by CUMTA, MTC or the makers of Chennai One. The names and branding belong to their owners.",
     "It talks to the Chennai One backend through a reverse-engineered API, which can change or stop working at any time.",
     "Booking charges real money to your Chennai One account. Check the fare before you pay; payment happens on the official hosted page.",
-    "Train (MRTS/suburban) tickets can't be bought here.",
+    "Train (MRTS/suburban) tickets and taxi or auto rides can't be booked here.",
     "Live bus positions and arrival times come from the backend and can be late or wrong.",
     "\"Search places\" sends the text you typed, and nothing else, to OpenStreetMap's Nominatim service, only when you ask for it.",
     "If you turn on update checks (off by default), the app asks GitHub for the latest release when it starts. Nothing about you or your device is sent.",

@@ -163,6 +163,14 @@ class BookingRepositoryTest {
         val trainOnly = BookingRepository.plan(InitiatedJourney("j", legs = listOf(legOf(0, "Subway"))))
         assertEquals(false, trainOnly.bookable)
         assertEquals(true, trainOnly.hasSubway)
+
+        val taxiAndBus = BookingRepository.plan(InitiatedJourney("j", legs = listOf(legOf(0, "Taxi"), legOf(1, "Bus"))))
+        assertEquals(listOf(1), taxiAndBus.bookableLegs.map { it.order })
+        assertEquals(true, taxiAndBus.hasRide)
+        val taxiOnly = BookingRepository.plan(InitiatedJourney("j", legs = listOf(legOf(0, "Taxi"))))
+        assertEquals(false, taxiOnly.bookable)
+        assertEquals(true, taxiOnly.hasRide)
+        assertEquals(false, trainOnly.hasRide)
     }
 
     @Test

@@ -159,8 +159,11 @@ class BookingViewModel(
                     it?.copy(journey = j, plan = plan, busy = false,
                         message = when {
                             !plan.bookable && plan.hasSubway -> "This journey's only ticket is a train (MRTS/suburban) leg, which can't be booked here. Buy it in the Chennai One app."
+                            !plan.bookable && plan.hasRide -> "This journey's only bookable leg is a taxi or auto ride, which can't be booked here. Use the Chennai One app."
                             !plan.bookable -> "Nothing in that journey can be booked as a ticket."
+                            plan.hasSubway && plan.hasRide -> "The train and taxi/auto legs can't be booked here and are left out. Use the Chennai One app for them."
                             plan.hasSubway -> "The train (MRTS/suburban) leg can't be booked here and is left out. Buy it in the Chennai One app."
+                            plan.hasRide -> "The taxi/auto leg can't be booked here and is left out. Book it in the Chennai One app."
                             else -> null
                         })
                 }
