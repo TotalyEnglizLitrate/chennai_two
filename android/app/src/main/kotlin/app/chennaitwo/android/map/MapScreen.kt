@@ -132,6 +132,31 @@ private fun BarButton(text: String, onClick: () -> Unit, description: String? = 
     ) { Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface) }
 }
 
+/** A header button that shows a drawn icon instead of text; [description] is what screen readers say. */
+@Composable
+private fun BarIconButton(description: String, onClick: () -> Unit, icon: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
+    val t = LocalTokens.current
+    val tint = MaterialTheme.colorScheme.onSurface
+    Box(
+        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, t.border, RoundedCornerShape(8.dp))
+            .semantics { contentDescription = description; role = Role.Button }.clickable(onClick = onClick),
+        Alignment.Center,
+    ) { androidx.compose.foundation.Canvas(Modifier.size(20.dp)) { icon(tint) } }
+}
+
+/** A door with an arrow leaving it (24x24 viewBox, after Feather's log-out). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLogOutIcon(color: Color) {
+    val k = size.width / 24f
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    for (d in listOf("M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4", "M16 17l5-5-5-5", "M21 12H9")) {
+        val path = androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toPath()
+        drawContext.canvas.save()
+        drawContext.canvas.scale(k, k)
+        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f, cap = stroke.cap, join = stroke.join))
+        drawContext.canvas.restore()
+    }
+}
+
 /** The website's header: logo, name, the two theme buttons and Log out. */
 @Composable
 private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, onLogout: () -> Unit) {
@@ -148,7 +173,7 @@ private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit,
             BarButton(if (appDark) "☾" else "☀", onAppTheme)
             BarButton("?", onHelp)
             BarButton("ⓘ", onAbout)
-            BarButton("Log out", onLogout)
+            BarIconButton("Log out", onLogout) { drawLogOutIcon(it) }
         }
     }
 }

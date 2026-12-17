@@ -822,6 +822,10 @@ label:has(> .suggestions) {
   background: white;
 }
 
+.btn-icon {
+  display: none;
+}
+
 /* ---- phones: full-screen map + bottom sheet ----------------------------- */
 
 @media (max-width: 760px) {
@@ -836,6 +840,15 @@ label:has(> .suggestions) {
   .brand-tag,
   .account-badge {
     display: none;
+  }
+
+  /* the header is crowded on phones: log in / out become door-and-arrow icons */
+  #topbar .btn-label {
+    display: none;
+  }
+
+  #topbar .btn-icon {
+    display: block;
   }
 
   /* The menus own the screen: a column of [map drawer][handle][panel][tab bar].
