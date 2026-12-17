@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -361,11 +364,7 @@ fun MapScreen(
                 Box(Modifier.fillMaxWidth().height(mapHeight).clipToBounds()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
                 // Which kinds of stop the map shows.
-                Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
-                        ModeToggle(label, m in modes) { vm.toggleMode(m) }
-                    }
-                }
+                ModeToggleStrip(modes, Modifier.align(Alignment.TopStart).padding(12.dp), vm::toggleMode)
                 LocateButton(locating, located, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 64.dp)) { // below the map's compass (re-orient) button
                     when {
                         locating -> locating = false
@@ -477,20 +476,61 @@ private fun LocateButton(on: Boolean, fixed: Boolean, modifier: Modifier, onClic
     }
 }
 
-/** A pill that shows or hides one kind of stop on the map. */
+/** The site's single filter widget: one translucent strip of icon buttons that show or hide a kind of stop. */
 @Composable
-private fun ModeToggle(label: String, on: Boolean, onClick: () -> Unit) {
-    val t = LocalTokens.current
-    val primary = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(50)
-    Box(
-        Modifier.heightIn(min = 36.dp).clip(shape)
-            .background(if (on) primary else t.surface)
-            .border(1.dp, if (on) primary else t.border, shape)
-            .clickable(onClick = onClick).padding(horizontal = 14.dp),
-        Alignment.Center,
+private fun ModeToggleStrip(modes: Set<String>, modifier: Modifier, onToggle: (String) -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        modifier.clip(shape).background(Color(0x73_1E2030)).border(1.dp, Color(0x40_FFFFFF), shape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) MaterialTheme.colorScheme.onPrimary else t.muted)
+        listOf(
+            Triple("BUS", "Bus", StopColours.Pair(StopColours.BUS_FILL, StopColours.BUS_OUTLINE)),
+            Triple("METRO", "Metro", StopColours.Pair(StopColours.METRO_FILL, StopColours.METRO_OUTLINE)),
+            Triple("SUBWAY", "Train (MRTS & suburban)", StopColours.Pair(StopColours.SUBWAY_FILL, StopColours.SUBWAY_OUTLINE)),
+        ).forEach { (mode, label, colours) ->
+            val on = mode in modes
+            val fill = Color(android.graphics.Color.parseColor(colours.fill))
+            val outline = Color(android.graphics.Color.parseColor(colours.outline))
+            val btnShape = RoundedCornerShape(6.dp)
+            Box(
+                Modifier.size(40.dp).clip(btnShape)
+                    .background(if (on) fill.copy(alpha = 0.55f) else Color(0x1F_FFFFFF))
+                    .border(2.dp, if (on) fill else Color.Transparent, btnShape)
+                    .semantics { contentDescription = label; role = Role.Switch; stateDescription = if (on) "Shown" else "Hidden" }
+                    .clickable { onToggle(mode) },
+                Alignment.Center,
+            ) {
+                androidx.compose.foundation.Canvas(Modifier.size(22.dp).offset(y = (-2).dp).alpha(if (on) 1f else 0.7f)) { drawModeIcon(mode) }
+                // Colour key: stays visible when the mode is off.
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).width(26.dp).height(5.dp).background(outline, RoundedCornerShape(2.5.dp)).padding(1.dp).background(fill, RoundedCornerShape(2.dp)))
+            }
+        }
+    }
+}
+
+/** The site's bus / metro / train glyphs (24x24 viewBox, white strokes). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawModeIcon(mode: String) {
+    val k = size.width / 24f
+    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    fun o(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(x * k, y * k)
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Color.White, o(x1, y1), o(x2, y2), strokeWidth = 1.8f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    fun dot(x: Float, y: Float) = drawCircle(Color.White, radius = 0.9f * k, center = o(x, y))
+    fun box(x: Float, y: Float, w: Float, h: Float, r: Float) =
+        drawRoundRect(Color.White, o(x, y), androidx.compose.ui.geometry.Size(w * k, h * k), androidx.compose.ui.geometry.CornerRadius(r * k), style = stroke)
+    when (mode) {
+        "BUS" -> {
+            box(4f, 3f, 16f, 15f, 2.5f); line(4f, 11f, 20f, 11f); line(8f, 21f, 8f, 18f); line(16f, 21f, 16f, 18f)
+            dot(8f, 14.5f); dot(16f, 14.5f)
+        }
+        "METRO" -> {
+            box(5f, 3f, 14f, 14f, 4f); line(5f, 11f, 19f, 11f); line(9f, 21f, 11f, 17f); line(15f, 21f, 13f, 17f)
+            dot(9f, 14f); dot(15f, 14f)
+        }
+        else -> {
+            box(5f, 3f, 14f, 14f, 2f); line(5f, 9f, 19f, 9f); line(7f, 21f, 9f, 17f); line(17f, 21f, 15f, 17f)
+            dot(8.5f, 13f); dot(15.5f, 13f)
+        }
     }
 }
 
