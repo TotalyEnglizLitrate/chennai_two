@@ -125,15 +125,39 @@ for (const id of ["train-unsupported-close", "train-unsupported-ok"]) {
     show(0);
   }
 }
+// --- sidebar: themes, help and about ---
+const sidebar = document.getElementById("sidebar")!;
+const sidebarBackdrop = document.getElementById("sidebar-backdrop")!;
+const menuOpen = document.getElementById("menu-open")!;
+function setSidebar(open: boolean) {
+  sidebar.hidden = !open;
+  sidebarBackdrop.hidden = !open;
+  menuOpen.setAttribute("aria-expanded", String(open));
+  if (open) document.getElementById("menu-close")!.focus();
+  else if (document.activeElement && sidebar.contains(document.activeElement)) menuOpen.focus();
+}
+menuOpen.addEventListener("click", () => setSidebar(true));
+document.getElementById("menu-close")!.addEventListener("click", () => setSidebar(false));
+sidebarBackdrop.addEventListener("click", () => setSidebar(false));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !sidebar.hidden) setSidebar(false);
+});
+
 // --- help: what every feature does ---
 const helpDialog = document.getElementById("help-dialog") as HTMLDialogElement;
-document.getElementById("help-open")!.addEventListener("click", () => helpDialog.showModal());
+document.getElementById("help-open")!.addEventListener("click", () => {
+  setSidebar(false);
+  helpDialog.showModal();
+});
 for (const id of ["help-close", "help-ok"]) document.getElementById(id)!.addEventListener("click", () => helpDialog.close());
 
 // --- about: source, licence, credit and disclaimers ---
 const aboutDialog = document.getElementById("about-dialog") as HTMLDialogElement;
 document.getElementById("about-version")!.textContent = `v${__APP_VERSION__}`;
-document.getElementById("about-open")!.addEventListener("click", () => aboutDialog.showModal());
+document.getElementById("about-open")!.addEventListener("click", () => {
+  setSidebar(false);
+  aboutDialog.showModal();
+});
 for (const id of ["about-close", "about-ok"]) document.getElementById(id)!.addEventListener("click", () => aboutDialog.close());
 
 const loginOpenBtn = document.getElementById("login-open")!;

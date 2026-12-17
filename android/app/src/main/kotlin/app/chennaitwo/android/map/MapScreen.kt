@@ -41,7 +41,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -157,24 +163,58 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLogOutIcon(colo
     }
 }
 
-/** The website's header: logo, name, the two theme buttons and Log out. */
+/** Three horizontal bars (24x24 viewBox). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMenuIcon(color: Color) {
+    val k = size.width / 24f
+    for (y in listOf(6f, 12f, 18f)) {
+        drawLine(color, androidx.compose.ui.geometry.Offset(4f * k, y * k), androidx.compose.ui.geometry.Offset(20f * k, y * k), strokeWidth = 2f * k, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}
+
+/** The header: menu button, logo, name and Log out. Everything else lives in the sidebar. */
 @Composable
-private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, onLogout: () -> Unit) {
+private fun TopBar(onMenu: () -> Unit, onLogout: () -> Unit) {
     val t = LocalTokens.current
     Row(
         Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().height(52.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BrandMark()
+        BarIconButton("Open the menu", onMenu) { drawMenuIcon(it) }
+        BrandMark(modifier = Modifier.padding(start = 10.dp))
         Text("Chennai Two", Modifier.padding(start = 9.dp), fontWeight = FontWeight.Bold, fontSize = 17.sp)
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarButton("Map ${themeGlyph(mapTheme)}", onMapTheme)
-            BarButton(if (appDark) "☾" else "☀", onAppTheme)
-            BarButton("?", onHelp)
-            BarButton("ⓘ", onAbout)
-            BarIconButton("Log out", onLogout) { drawLogOutIcon(it) }
-        }
+        BarIconButton("Log out", onLogout) { drawLogOutIcon(it) }
+    }
+}
+
+/** The sidebar: theme choices, help and about. */
+@Composable
+private fun Sidebar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Menu", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+        SidebarRow("Map theme", "${themeGlyph(mapTheme)}  ${themeLabel(mapTheme)}", onMapTheme)
+        SidebarRow("App theme", if (appDark) "☾  Dark" else "☀  Light", onAppTheme)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+        SidebarLink("Help", onHelp)
+        SidebarLink("About & licence", onAbout)
+    }
+}
+
+@Composable
+private fun SidebarRow(label: String, value: String, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 15.sp)
+        Text(value, fontSize = 13.sp, color = t.muted)
+    }
+}
+
+@Composable
+private fun SidebarLink(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 15.sp)
     }
 }
 
@@ -374,9 +414,22 @@ fun MapScreen(
     LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.CLOSED }
 
     val t = LocalTokens.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val menuScope = rememberCoroutineScope()
+    BackHandler(enabled = drawerState.isOpen) { menuScope.launch { drawerState.close() } }
+    val closeMenuThen = { action: () -> Unit -> menuScope.launch { drawerState.close() }; action() }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen, // an edge swipe would fight the map's own panning
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = t.bg) {
+                Sidebar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { closeMenuThen { showHelp = true } }, { closeMenuThen { showAbout = true } })
+            }
+        },
+    ) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showHelp = true }, { showAbout = true }, onLogout)
+        TopBar({ menuScope.launch { drawerState.open() } }, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // The menus own the screen. The map is a drawer pulled down from the top, over a bottom tab bar.
             val handleH = 40.dp
@@ -471,6 +524,7 @@ fun MapScreen(
     }
     if (showHelp) app.chennaitwo.android.ui.HelpScreen { showHelp = false }
     if (showAbout) app.chennaitwo.android.ui.AboutScreen { showAbout = false }
+    }
     }
 }
 
