@@ -13,6 +13,7 @@ import app.chennaitwo.data.BookingRepository
 import app.chennaitwo.data.NearbyRepository
 import app.chennaitwo.data.PlaceSearch
 import app.chennaitwo.data.TicketsRepository
+import app.chennaitwo.data.UpdateRepository
 import app.chennaitwo.data.RouteCatalog
 import app.chennaitwo.data.RouteMasterRepository
 import app.chennaitwo.data.RouteSearch
@@ -36,6 +37,11 @@ class ChennaiTwoApp : Application() {
     val tickets by lazy { TicketsRepository(client) }
     val places by lazy { PlaceSearch(client, "chennai-two-android/$BuildConfigVersion") }
     val nearby by lazy { NearbyRepository(client) }
+    val updates by lazy { UpdateRepository(client, "chennai-two-android/$installedVersion") }
+    /** The versionName this build was installed with (CI sets it from the release tag). */
+    val installedVersion: String by lazy {
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty().ifEmpty { BuildConfigVersion }
+    }
     val activation by lazy { ActivationRepository(client) }
     val offlineMap by lazy { OfflineMapManager(this) }
     val routeCatalog by lazy { RouteCatalog(client) }

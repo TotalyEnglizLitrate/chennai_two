@@ -189,7 +189,7 @@ private fun TopBar(onMenu: () -> Unit, onLogout: () -> Unit) {
 
 /** The sidebar: theme choices, help and about. */
 @Composable
-private fun Sidebar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
+private fun Sidebar(mapTheme: MapTheme, appDark: Boolean, update: app.chennaitwo.android.UpdateUi, updates: app.chennaitwo.android.UpdateViewModel, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Menu", fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -199,6 +199,17 @@ private fun Sidebar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit
         Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
         SidebarLink("Help", onHelp)
         SidebarLink("About & licence", onAbout)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+        Text("SETTINGS", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = t.muted)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Check for updates on startup", fontSize = 15.sp)
+                Text("Asks GitHub for the latest release when the app opens. Off by default.", fontSize = 12.sp, color = t.muted)
+            }
+            androidx.compose.material3.Switch(update.enabled, updates::setEnabled, Modifier.padding(start = 8.dp))
+        }
+        SidebarLink(if (update.checking) "Checking…" else "Check for updates now") { if (!update.checking) updates.checkNow() }
+        update.status?.let { Text(it, fontSize = 12.5.sp, color = t.muted) }
     }
 }
 
@@ -238,6 +249,7 @@ fun MapScreen(
     booking: BookingViewModel,
     tickets: TicketsViewModel,
     nearby: NearbyViewModel,
+    updates: app.chennaitwo.android.UpdateViewModel,
     appDark: Boolean,
     onToggleAppTheme: () -> Unit,
     onLogout: () -> Unit,
@@ -250,6 +262,7 @@ fun MapScreen(
     val offline by vm.offlineStatus.collectAsState()
     val tui by track.ui.collectAsState()
     val tripUi by trip.ui.collectAsState()
+    val updateUi by updates.ui.collectAsState()
     val ticketsUi by tickets.ui.collectAsState()
     var focus by remember { mutableStateOf(Focus.NONE) }
     var arming by remember { mutableStateOf<Pin?>(null) }
@@ -423,7 +436,7 @@ fun MapScreen(
         gesturesEnabled = drawerState.isOpen, // an edge swipe would fight the map's own panning
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = t.bg) {
-                Sidebar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { closeMenuThen { showHelp = true } }, { closeMenuThen { showAbout = true } })
+                Sidebar(theme, appDark, updateUi, updates, vm::cycleTheme, onToggleAppTheme, { closeMenuThen { showHelp = true } }, { closeMenuThen { showAbout = true } })
             }
         },
     ) {

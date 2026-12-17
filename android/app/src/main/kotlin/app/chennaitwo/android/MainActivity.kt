@@ -52,10 +52,22 @@ class MainActivity : ComponentActivity() {
             ChennaiTheme(appDark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     LaunchedEffect(Unit) { app.auth.restore() }
+                    val updates: UpdateViewModel = viewModel(factory = UpdateViewModel.factory(app.updates, app.mapSettings, app.installedVersion))
+                    val updateUi by updates.ui.collectAsState()
+                    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                    updateUi.available?.let { u ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = updates::dismiss,
+                            title = { Text("Update available") },
+                            text = { Text("Chennai Two ${u.version} is out (you have ${app.installedVersion}). Open the release page to download it?") },
+                            confirmButton = { androidx.compose.material3.TextButton({ uri.openUri(u.url); updates.dismiss() }) { Text("Open release page") } },
+                            dismissButton = { androidx.compose.material3.TextButton(updates::dismiss) { Text("Later") } },
+                        )
+                    }
                     val state by app.auth.state.collectAsState()
                     when (state) {
                         AuthState.Unknown -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                        AuthState.LoggedIn -> MapHome(app, appDark) { scope.launch { app.mapSettings.setAppTheme(if (appDark) MapTheme.LIGHT else MapTheme.DARK) } }
+                        AuthState.LoggedIn -> MapHome(app, appDark, updates) { scope.launch { app.mapSettings.setAppTheme(if (appDark) MapTheme.LIGHT else MapTheme.DARK) } }
                         else -> {
                             val vm: LoginViewModel = viewModel(factory = LoginViewModel.factory(app.auth))
                             LoginScreen(vm)
@@ -70,7 +82,7 @@ class MainActivity : ComponentActivity() {
 private enum class HomeTab(val label: String) { MAP("Map"), TICKETS("My tickets") }
 
 @androidx.compose.runtime.Composable
-private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, onToggleAppTheme: () -> Unit) {
+private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, updates: UpdateViewModel, onToggleAppTheme: () -> Unit) {
     val vm: MapViewModel = viewModel(
         factory = MapViewModel.factory(app.mapSettings, app.basemapStyles, app.offlineMap, app::loadStops),
     )
@@ -90,5 +102,5 @@ private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, onToggleAppTheme: () -
         factory = NearbyViewModel.factory(app.nearby, vm.index, app.mapSettings) { app.auth.onInvalidToken() },
     )
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    MapScreen(vm, track, trip, booking, tickets, nearby, appDark, onToggleAppTheme) { scope.launch { app.auth.logout() } }
+    MapScreen(vm, track, trip, booking, tickets, nearby, updates, appDark, onToggleAppTheme) { scope.launch { app.auth.logout() } }
 }

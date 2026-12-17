@@ -1,6 +1,7 @@
 package app.chennaitwo.android.map
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -43,5 +44,14 @@ class MapSettings(context: Context) {
 
     suspend fun setPickedStopCodes(codes: List<String>) {
         ds.edit { it[pickedKey] = codes.joinToString(",") }
+    }
+
+    private val updateKey = booleanPreferencesKey("update_check_on_start")
+
+    /** Whether to look for a newer release when the app starts. Off until the rider turns it on. */
+    val updateCheckOnStart: Flow<Boolean> = ds.data.map { p -> p[updateKey] ?: false }
+
+    suspend fun setUpdateCheckOnStart(on: Boolean) {
+        ds.edit { it[updateKey] = on }
     }
 }

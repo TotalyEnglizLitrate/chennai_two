@@ -36,6 +36,7 @@ private val DISCLAIMERS = listOf(
     "Train (MRTS/suburban) tickets can't be bought here.",
     "Live bus positions and arrival times come from the backend and can be late or wrong.",
     "\"Search places\" sends the text you typed, and nothing else, to OpenStreetMap's Nominatim service, only when you ask for it.",
+    "If you turn on update checks (off by default), the app asks GitHub for the latest release when it starts. Nothing about you or your device is sent.",
     "Provided as is, with no warranty, under the MIT licence.",
 )
 

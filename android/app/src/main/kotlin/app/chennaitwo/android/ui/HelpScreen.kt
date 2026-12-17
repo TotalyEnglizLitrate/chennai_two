@@ -62,6 +62,7 @@ private val HELP: List<Pair<String, List<String>>> = listOf(
     "On the Android app" to listOf(
         "The Android app talks to Chennai One directly and is the recommended way to use Chennai Two.",
         "It can save the Chennai map for offline use (over Wi-Fi) so the map still draws without a connection.",
+        "The menu button in the header opens the sidebar: map and app themes, this help, About, and Settings. Turn on \u201cCheck for updates on startup\u201d (off by default) to be told when a newer release is published, or use \u201cCheck for updates now\u201d. You are only pointed at the release page; nothing is installed for you.",
     ),
 )
 
