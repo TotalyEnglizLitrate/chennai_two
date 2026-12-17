@@ -1132,7 +1132,8 @@ label.track-bus input {
 }
 
 /* ---- about dialog ------------------------------------------------------ */
-#about-dialog {
+#about-dialog,
+#help-dialog {
   max-height: 88vh;
   overflow-y: auto;
 }

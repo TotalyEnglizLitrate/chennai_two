@@ -125,6 +125,11 @@ for (const id of ["train-unsupported-close", "train-unsupported-ok"]) {
     show(0);
   }
 }
+// --- help: what every feature does ---
+const helpDialog = document.getElementById("help-dialog") as HTMLDialogElement;
+document.getElementById("help-open")!.addEventListener("click", () => helpDialog.showModal());
+for (const id of ["help-close", "help-ok"]) document.getElementById(id)!.addEventListener("click", () => helpDialog.close());
+
 // --- about: source, licence, credit and disclaimers ---
 const aboutDialog = document.getElementById("about-dialog") as HTMLDialogElement;
 document.getElementById("about-version")!.textContent = `v${__APP_VERSION__}`;

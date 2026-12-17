@@ -134,7 +134,7 @@ private fun BarButton(text: String, onClick: () -> Unit, description: String? = 
 
 /** The website's header: logo, name, the two theme buttons and Log out. */
 @Composable
-private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onAbout: () -> Unit, onLogout: () -> Unit) {
+private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit, onAppTheme: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit, onLogout: () -> Unit) {
     val t = LocalTokens.current
     Row(
         Modifier.fillMaxWidth().background(t.brand).statusBarsPadding().height(52.dp).padding(horizontal = 12.dp),
@@ -146,6 +146,7 @@ private fun TopBar(mapTheme: MapTheme, appDark: Boolean, onMapTheme: () -> Unit,
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             BarButton("Map ${themeGlyph(mapTheme)}", onMapTheme)
             BarButton(if (appDark) "☾" else "☀", onAppTheme)
+            BarButton("?", onHelp)
             BarButton("ⓘ", onAbout)
             BarButton("Log out", onLogout)
         }
@@ -193,6 +194,7 @@ fun MapScreen(
     var stopsCardTop by remember { mutableStateOf(0) }
     var scrollToStops by remember { mutableStateOf(0) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     // Location is off until Locate is pressed, and off again whenever the app is restarted.
     var locating by remember { mutableStateOf(false) }
     var located by remember { mutableStateOf(false) } // a first fix has been shown (and the camera moved to it)
@@ -349,7 +351,7 @@ fun MapScreen(
     val t = LocalTokens.current
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showAbout = true }, onLogout)
+        TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showHelp = true }, { showAbout = true }, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // The menus own the screen. The map is a drawer pulled down from the top, over a bottom tab bar.
             val handleH = 40.dp
@@ -442,6 +444,7 @@ fun MapScreen(
             }
         }
     }
+    if (showHelp) app.chennaitwo.android.ui.HelpScreen { showHelp = false }
     if (showAbout) app.chennaitwo.android.ui.AboutScreen { showAbout = false }
     }
 }

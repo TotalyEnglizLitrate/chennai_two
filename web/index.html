@@ -26,6 +26,7 @@
       <div class="topbar-actions">
         <button id="map-theme-toggle" type="button"></button>
         <button id="theme-toggle" type="button"></button>
+        <button id="help-open" type="button" aria-label="Help" title="How to use Chennai Two">?</button>
         <button id="about-open" type="button" aria-label="About Chennai Two" title="About, source and licence">ⓘ</button>
         <div id="account">
           <button id="login-open" class="primary" type="button">Log in</button>
@@ -201,6 +202,65 @@
         <button id="demo-back" type="button">Back</button>
         <button id="demo-next" class="primary" type="button">Next</button>
         <button id="demo-notice-ok" class="primary" type="button">OK</button>
+      </div>
+    </dialog>
+
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <div class="dialog-head">
+        <h2 id="help-title">Help</h2>
+        <button id="help-close" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <h3 class="about-sub">Getting started</h3>
+      <ul class="about-disclaimers">
+        <li>Browsing the map and its stops needs no account. Searching, live buses, Nearby and tickets use your Chennai One account: log in with your phone number and the code you are sent.</li>
+        <li>On a phone the menus fill the screen and the map is a drawer: pull the Map handle down to open it (once for half, again for full), push it up to close it. The tabs along the bottom switch between Plan &amp; book, Nearby and My tickets.</li>
+      </ul>
+      <h3 class="about-sub">The map</h3>
+      <ul class="about-disclaimers">
+        <li>The filter strip toggles bus, metro and train stops. The coloured bar under each icon is the colour of that kind of stop.</li>
+        <li>The locate button shows where you are on the map. It only reads your location while it is on.</li>
+        <li>Two theme buttons in the header switch light and dark: one for the map alone, one for the whole app.</li>
+        <li>Tap a stop to use it as From, tap another for To. A third tap starts over.</li>
+      </ul>
+      <h3 class="about-sub">Track a bus</h3>
+      <ul class="about-disclaimers">
+        <li>Type a bus number (19, 7H, 515) or route code and press Track bus. If the number has several variants, choose one.</li>
+        <li>The route is drawn and its live buses move on the map, refreshed every few seconds. Tap a bus for its details and to show only that bus.</li>
+      </ul>
+      <h3 class="about-sub">Find routes between two stops</h3>
+      <ul class="about-disclaimers">
+        <li>Type stop names in From and To and pick from the list. On the website, choose Bus, Metro or Train first.</li>
+        <li>Not sure of the stop name? Choose “Search places for …” (or press Enter): the text you typed goes to OpenStreetMap, and the stop nearest to the place you pick is used.</li>
+        <li>Results list each route in its own colour on the map. Quit search (or Esc on the website, Back on Android) clears the results and brings every stop back.</li>
+      </ul>
+      <h3 class="about-sub">Find buses between two map points</h3>
+      <ul class="about-disclaimers">
+        <li>Press Start (A) or End (B), then tap the map. Drag a pin to adjust it, Clear removes both, and Find buses lists the routes between them. A journey that needs a transfer or a walk is flagged in the results.</li>
+      </ul>
+      <h3 class="about-sub">Buy a ticket</h3>
+      <ul class="about-disclaimers">
+        <li>From a result, choose where to get on and off, the bus type and the number of tickets (up to 4), then Check fare.</li>
+        <li>Pay and book charges real money to your Chennai One account; the payment happens on the official hosted page. Check the fare first. Train tickets can't be bought here.</li>
+      </ul>
+      <h3 class="about-sub">My tickets</h3>
+      <ul class="about-disclaimers">
+        <li>Active tickets are listed first, with a count on the tab. Past and expired ones are folded away. Refresh reloads the list.</li>
+        <li>Activating a ticket is explicit and cannot be undone, so you are asked to confirm first.</li>
+        <li>On a booked ticket, “Track bus” puts that bus on the map.</li>
+      </ul>
+      <h3 class="about-sub">Nearby</h3>
+      <ul class="about-disclaimers">
+        <li>Shows the buses heading to bus stops within 500 m of you, soonest first, refreshed every 30 seconds while the tab is open. It asks for your location when you open it.</li>
+        <li>Add a stop to watch follows a stop anywhere in the city (up to 5, remembered on this device). It works without location, and Remove stops watching it.</li>
+        <li>Only the closest few stops are queried, to stay within the server's rate limit. If it rate-limits you, the list pauses for about a minute.</li>
+      </ul>
+      <h3 class="about-sub">On the Android app</h3>
+      <ul class="about-disclaimers">
+        <li>The Android app talks to Chennai One directly and is the recommended way to use Chennai Two.</li>
+        <li>It can save the Chennai map for offline use (over Wi-Fi) so the map still draws without a connection.</li>
+      </ul>
+      <div class="slide-nav">
+        <button id="help-ok" class="primary" type="button">OK</button>
       </div>
     </dialog>
 
