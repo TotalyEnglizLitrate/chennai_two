@@ -368,9 +368,10 @@ document.getElementById("logout")!.addEventListener("click", async () => {
   });
 }
 
-// --- mobile bottom sheet (three heights; CSS applies only in the narrow media query) ---
-type SheetState = "peek" | "half" | "full";
-const SHEET_ORDER: SheetState[] = ["peek", "half", "full"];
+// --- mobile map drawer (phones: menus fill the screen, the map is pulled down from the top; CSS applies only in the narrow media query) ---
+type SheetState = "closed" | "half" | "full";
+const SHEET_ORDER: SheetState[] = ["closed", "half", "full"];
+const appEl = document.getElementById("app")!;
 const panelEl = document.getElementById("panel")!;
 
 // Login guard: while signed out, any panel button that isn't marked
@@ -388,16 +389,16 @@ panelEl.addEventListener(
   true,
 );
 const sheetHandle = document.getElementById("sheet-handle") as HTMLButtonElement;
-let sheetState: SheetState = "half";
+let sheetState: SheetState = "closed";
 let swipeHandled = false;
 
 function setSheet(state: SheetState) {
   sheetState = state;
-  panelEl.classList.remove("sheet-peek", "sheet-half", "sheet-full");
-  panelEl.classList.add(`sheet-${state}`);
-  sheetHandle.setAttribute("aria-expanded", String(state !== "peek"));
+  appEl.classList.remove("map-closed", "map-half", "map-full");
+  appEl.classList.add(`map-${state}`);
+  sheetHandle.setAttribute("aria-expanded", String(state !== "closed"));
 }
-setSheet("half");
+setSheet("closed");
 
 const stepSheet = (dir: 1 | -1) => {
   const i = SHEET_ORDER.indexOf(sheetState) + dir;
@@ -415,10 +416,10 @@ const stepSheet = (dir: 1 | -1) => {
     const dy = e.clientY - startY;
     if (Math.abs(dy) > 30) {
       swipeHandled = true; // the click that follows is the end of this swipe, not a tap
-      stepSheet(dy < 0 ? 1 : -1);
+      stepSheet(dy > 0 ? 1 : -1); // pull down to open the map, push up to close it
     }
   });
-  // A plain tap (or Enter/Space) cycles peek -> half -> full -> peek.
+  // A plain tap (or Enter/Space) cycles closed -> half -> full -> closed.
   sheetHandle.addEventListener("click", () => {
     if (swipeHandled) {
       swipeHandled = false;
@@ -428,21 +429,26 @@ const stepSheet = (dir: 1 | -1) => {
   });
 }
 
-// Tuck the sheet away while placing a pin; reveal it for results.
-let sheetAutoCollapsed = false;
+// Open the map fully while placing a pin; put it back for results.
+let sheetBeforeMapTap: SheetState | null = null;
 function collapseForMapTap() {
-  if (sheetState === "peek") return;
-  sheetAutoCollapsed = true;
-  setSheet("peek");
+  if (sheetState === "full") return;
+  sheetBeforeMapTap = sheetState;
+  setSheet("full");
 }
 function restoreAfterMapTap() {
-  if (!sheetAutoCollapsed) return;
-  sheetAutoCollapsed = false;
-  setSheet("half");
+  if (sheetBeforeMapTap === null) return;
+  setSheet(sheetBeforeMapTap);
+  sheetBeforeMapTap = null;
 }
+/** Bring the menus back after something that should be read: results, a tab switch. */
 function revealResults() {
-  sheetAutoCollapsed = false;
-  if (sheetState === "peek") setSheet("half");
+  if (sheetBeforeMapTap !== null) restoreAfterMapTap();
+  else if (sheetState === "full") setSheet("half");
+}
+/** Make sure the map is showing, e.g. to follow a tracked bus. */
+function revealMap() {
+  if (sheetState === "closed") setSheet("half");
 }
 
 let pollHandle: ReturnType<typeof setTimeout> | undefined;
@@ -450,6 +456,8 @@ let pollHandle: ReturnType<typeof setTimeout> | undefined;
 async function startMap() {
   const center = { lat: 13.0827, lon: 80.2707 }; // Chennai; replace with real geolocation
   const map = createMap("map", center, document.getElementById("map-theme-toggle") as HTMLButtonElement);
+  // The map's box changes as the phone drawer opens and closes.
+  new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map")!);
   addLocateControl(map, (m) => (statusEl.textContent = m));
   const liveBuses = new LiveBusLayer(map);
   const stops = new StopLayer(map);
@@ -1227,6 +1235,7 @@ async function startMap() {
     tabNearby.setAttribute("aria-selected", String(tab === "nearby"));
     tabTickets.setAttribute("aria-selected", String(tab === "tickets"));
     panelEl.scrollTop = 0;
+    (tab === "plan" ? viewPlan : tab === "nearby" ? viewNearby : viewTickets).scrollTop = 0;
     // Skip if loaded in the last 30s.
     if (tab === "tickets" && Date.now() - lastTicketsRefresh > 30_000) void refreshMyTickets();
     if (tab === "nearby") startNearby();
@@ -1235,7 +1244,7 @@ async function startMap() {
   // Right after a purchase: force a fresh load.
   function openTicketsTab() {
     lastTicketsRefresh = 0;
-    revealResults(); // lift the phone sheet out of "peek"
+    revealResults(); // phones: bring the menus back over a full-screen map
     showTab("tickets");
   }
   tabPlan.addEventListener("click", () => {
@@ -1467,7 +1476,7 @@ async function startMap() {
         trackedFocused = false;
         liveBuses.setOnly(fleet);
         void withGeneration((gen) => loadRoute(info.routeCode, gen));
-        setSheet("peek"); // get out of the way so the bus is visible
+        revealMap(); // the bus is on the map, so show it
       });
       // Keep every tracking checkbox in step with the popup's button.
       const sync = liveBuses.onOnlyChange;

@@ -838,64 +838,43 @@ label:has(> .suggestions) {
     display: none;
   }
 
+  /* The menus own the screen: a column of [map drawer][handle][panel][tab bar].
+     The map is closed by default and pulled down from the top. */
   #app {
-    position: relative;
-    display: block;
+    flex-direction: column;
     overflow: hidden;
   }
 
   #map {
-    position: absolute;
-    inset: 0;
-    height: 100%;
-  }
-
-  #panel {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    flex: none;
     width: 100%;
-    max-width: none;
-    padding: 0 0.6rem calc(0.6rem + env(safe-area-inset-bottom));
-    border-left: none;
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.25);
-    z-index: 500; /* over the map, under the header and dialog */
-    overscroll-behavior: contain;
+    height: 0;
     transition: height 0.22s ease;
   }
 
-  #panel.sheet-peek {
-    height: 56px;
-    overflow: hidden;
+  #app.map-half #map {
+    height: 42%;
   }
 
-  #panel.sheet-half {
-    height: 46%;
-  }
-
-  #panel.sheet-full {
-    height: calc(100% - 8px);
-  }
-
-  .panel-head {
-    margin: 0 -0.6rem 0.5rem;
-    padding: 0 0.6rem;
-    border-radius: 16px 16px 0 0;
+  #app.map-full #map {
+    flex: 1;
+    height: auto;
   }
 
   .sheet-handle {
+    flex: none;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 0.2rem;
-    width: calc(100% + 1.2rem);
-    margin: 0 -0.6rem 0.4rem;
-    padding: 0.55rem 0 0.35rem;
+    width: 100%;
+    padding: 0.3rem 0 0.4rem;
     border: none;
-    border-radius: 16px 16px 0 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0 0 16px 16px;
     background: var(--bg);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+    z-index: 2;
     touch-action: none; /* we handle the vertical swipe ourselves */
   }
 
@@ -907,9 +886,63 @@ label:has(> .suggestions) {
   }
 
   .sheet-handle .sheet-title {
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 600;
     color: var(--muted);
+  }
+
+  #panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    border-left: none;
+    overflow: hidden;
+  }
+
+  #app.map-full #panel {
+    flex: none;
+  }
+
+  /* each section scrolls on its own; the tab bar stays put underneath */
+  #panel > [role="tabpanel"] {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.75rem 0.6rem;
+  }
+
+  #app.map-full #panel > [role="tabpanel"] {
+    display: none;
+  }
+
+  .panel-head {
+    order: 2;
+    position: static;
+    flex: none;
+    margin: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-top: 1px solid var(--line);
+    border-bottom: none;
+  }
+
+  .search-bar {
+    top: 0; /* nothing sticky above it on phones */
+  }
+
+  .tab {
+    border-bottom: none;
+    border-top: 3px solid transparent;
+    padding: 0.5rem 0.2rem;
+    font-size: 0.8rem;
+  }
+
+  .tab[aria-selected="true"] {
+    border-top-color: var(--primary);
   }
 
   /* comfortable touch targets; 16px text stops iOS zooming into fields */

@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -99,7 +102,8 @@ import org.maplibre.android.maps.Style
 
 private val CHENNAI = LatLng(13.0827, 80.2707)
 private enum class Focus { NONE, BUS, TRIP }
-private enum class Sheet { PEEK, HALF, FULL }
+/** How far the map drawer is pulled down from the top. */
+private enum class Sheet { CLOSED, HALF, FULL }
 private enum class HomeTab { PLAN, NEARBY, TICKETS }
 
 private const val TRACK_COLOUR = "#7aa2f7"
@@ -181,7 +185,7 @@ fun MapScreen(
     var focus by remember { mutableStateOf(Focus.NONE) }
     var arming by remember { mutableStateOf<Pin?>(null) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.PLAN) }
-    var sheet by rememberSaveable { mutableStateOf(Sheet.HALF) }
+    var sheet by rememberSaveable { mutableStateOf(Sheet.CLOSED) }
     val sheetScroll = rememberScrollState()
     var stopsCardTop by remember { mutableStateOf(0) }
     var scrollToStops by remember { mutableStateOf(0) }
@@ -248,7 +252,7 @@ fun MapScreen(
                 val asOrigin = cur.origin == null || cur.destination != null || mode != cur.mode
                 trip.fromMapStop(stop, asOrigin)
                 tab = HomeTab.PLAN
-                if (sheet == Sheet.PEEK) sheet = Sheet.HALF
+                if (sheet == Sheet.FULL) sheet = Sheet.HALF
                 scrollToStops++ // bring the From / To fields into view
             }, onVehicleTapped = track::onVehicleTapped).also { c ->
                 c.enablePinDragging(mapView)
@@ -256,7 +260,7 @@ fun MapScreen(
                     arming = null
                     focus = Focus.TRIP
                     trip.onPins(a?.let { LatLon(it.latitude, it.longitude) }, b?.let { LatLon(it.latitude, it.longitude) })
-                    if (sheet == Sheet.PEEK) sheet = Sheet.HALF
+                    if (sheet == Sheet.FULL) sheet = Sheet.HALF
                 }
             }
         }
@@ -335,100 +339,106 @@ fun MapScreen(
     }
     androidx.activity.compose.BackHandler(enabled = searchActive, onBack = quitSearch)
 
-    // Typing needs room: lift the sheet to full height while the keyboard is up.
+    // Typing needs room: close the map drawer while the keyboard is up.
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.FULL }
+    LaunchedEffect(imeBottom > 0) { if (imeBottom > 0) sheet = Sheet.CLOSED }
 
     val t = LocalTokens.current
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(theme, appDark, vm::cycleTheme, onToggleAppTheme, { showAbout = true }, onLogout)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-            // Which kinds of stop the map shows.
-            Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
-                    ModeToggle(label, m in modes) { vm.toggleMode(m) }
-                }
+            // The menus own the screen. The map is a drawer pulled down from the top, over a bottom tab bar.
+            val handleH = 40.dp
+            val tabBarH = 57.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val target = when (sheet) {
+                Sheet.CLOSED -> 0.dp
+                Sheet.HALF -> maxHeight * 0.42f
+                Sheet.FULL -> maxHeight - handleH - tabBarH
             }
-            LocateButton(locating, located, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 64.dp)) { // below the map's compass (re-orient) button
-                when {
-                    locating -> locating = false
-                    UserLocation.hasPrecise(context) -> startLocating()
-                    else -> askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            val mapHeight by animateDpAsState(target, label = "map-drawer")
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(mapHeight).clipToBounds()) {
+                AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+                // Which kinds of stop the map shows.
+                Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("BUS" to "Bus", "METRO" to "Metro", "SUBWAY" to "Train").forEach { (m, label) ->
+                        ModeToggle(label, m in modes) { vm.toggleMode(m) }
+                    }
                 }
-            }
-            if (focus == Focus.BUS) tui.selectedVehicle?.let { v ->
-                BusInfoCard(v, tui.only == v.number, index, onOnly = { track.setOnly(if (tui.only == v.number) null else v.number) }, onClose = track::closeBus,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 60.dp))
+                LocateButton(locating, located, Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 64.dp)) { // below the map's compass (re-orient) button
+                    when {
+                        locating -> locating = false
+                        UserLocation.hasPrecise(context) -> startLocating()
+                        else -> askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                    }
+                }
+                if (focus == Focus.BUS) tui.selectedVehicle?.let { v ->
+                    BusInfoCard(v, tui.only == v.number, index, onOnly = { track.setOnly(if (tui.only == v.number) null else v.number) }, onClose = track::closeBus,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 60.dp))
+                }
+                }
+                // Pull down to open the map, push up to close it.
+                Column(
+                    Modifier.fillMaxWidth().height(handleH).shadow(4.dp).background(t.bg)
+                        .pointerInput(Unit) {
+                            var drag = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { drag = 0f },
+                                onDragEnd = {
+                                    sheet = when {
+                                        drag > 40 -> if (sheet == Sheet.CLOSED) Sheet.HALF else Sheet.FULL
+                                        drag < -40 -> if (sheet == Sheet.FULL) Sheet.HALF else Sheet.CLOSED
+                                        else -> sheet
+                                    }
+                                },
+                            ) { _, dy -> drag += dy }
+                        }
+                        .clickable { sheet = if (sheet == Sheet.CLOSED) Sheet.HALF else Sheet.CLOSED }
+                        .semantics { contentDescription = if (sheet == Sheet.CLOSED) "Open the map" else "Close the map"; role = Role.Button },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("Map", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = t.muted)
+                    Box(Modifier.padding(top = 3.dp).width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(t.border))
+                }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(sheetScroll).padding(start = 12.dp, end = 12.dp, top = 12.dp).padding(bottom = 72.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (tab == HomeTab.PLAN) {
+                        if (searchActive) SearchBar(quitSearch)
+                        OfflineLine(offline, vm::downloadOffline)
+                        TrackCard(tui, track, booking)
+                        StopsCard(tripUi, trip, Modifier.onGloballyPositioned { stopsCardTop = (it.positionInParent().y + sheetScroll.value).roundToInt() })
+                        PinsCard(tripUi, trip, arming) { pin ->
+                            arming = pin
+                            controller?.arm(pin)
+                            if (pin != null) sheet = Sheet.FULL // open the map all the way so it can be tapped
+                        }
+                        ResultsCard(tripUi, index, booking)
+                    } else if (tab == HomeTab.NEARBY) {
+                        NearbyPanel(nearby)
+                    } else {
+                        TicketsPanel(tickets, trackedBus = tui.only) { routeCode, number, on ->
+                            if (on) { track.trackBus(routeCode, number); if (sheet == Sheet.CLOSED) sheet = Sheet.HALF } else track.clear()
+                        }
+                    }
+                }
+                // The website's sticky status bar: payment and booking progress.
+                BookingHost(booking, Modifier.align(Alignment.BottomCenter).padding(12.dp))
             }
 
-            val target = when (sheet) { Sheet.PEEK -> 56.dp; Sheet.HALF -> maxHeight * 0.46f; Sheet.FULL -> maxHeight - 8.dp }
-            val height by animateDpAsState(target, label = "sheet")
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(height)
-                    .shadow(12.dp, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(t.bg),
-            ) {
-                // Sticky head: drag handle + the tabs.
                 Column(Modifier.fillMaxWidth().background(t.bg)) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .pointerInput(Unit) {
-                                var drag = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { drag = 0f },
-                                    onDragEnd = {
-                                        sheet = when {
-                                            drag < -40 -> if (sheet == Sheet.PEEK) Sheet.HALF else Sheet.FULL
-                                            drag > 40 -> if (sheet == Sheet.FULL) Sheet.HALF else Sheet.PEEK
-                                            else -> sheet
-                                        }
-                                    },
-                                ) { _, dy -> drag += dy }
-                            }
-                            .clickable { sheet = if (sheet == Sheet.PEEK) Sheet.HALF else Sheet.PEEK }
-                            .padding(top = 9.dp, bottom = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(Modifier.width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(t.border))
-                        Text("Find, book & tickets", Modifier.padding(top = 4.dp), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = t.muted)
-                    }
-                    Row(Modifier.fillMaxWidth()) {
-                        TabButton("Plan & book", tab == HomeTab.PLAN, Modifier.weight(1f), badge = null) { tab = HomeTab.PLAN; if (sheet == Sheet.PEEK) sheet = Sheet.HALF }
-                        TabButton("Nearby", tab == HomeTab.NEARBY, Modifier.weight(1f), badge = null) { tab = HomeTab.NEARBY; if (sheet == Sheet.PEEK) sheet = Sheet.HALF }
-                        TabButton("My tickets", tab == HomeTab.TICKETS, Modifier.weight(1f), badge = ticketsUi.view?.active?.size?.takeIf { it > 0 }) {
-                            tab = HomeTab.TICKETS; if (sheet == Sheet.PEEK) sheet = Sheet.HALF
-                        }
-                    }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(sheetScroll).padding(start = 12.dp, end = 12.dp, top = 12.dp).navigationBarsPadding().padding(bottom = 72.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (tab == HomeTab.PLAN) {
-                            if (searchActive) SearchBar(quitSearch)
-                            OfflineLine(offline, vm::downloadOffline)
-                            TrackCard(tui, track, booking)
-                            StopsCard(tripUi, trip, Modifier.onGloballyPositioned { stopsCardTop = (it.positionInParent().y + sheetScroll.value).roundToInt() })
-                            PinsCard(tripUi, trip, arming) { pin ->
-                                arming = pin
-                                controller?.arm(pin)
-                                if (pin != null) sheet = Sheet.PEEK // get out of the way so the map can be tapped
-                            }
-                            ResultsCard(tripUi, index, booking)
-                        } else if (tab == HomeTab.NEARBY) {
-                            NearbyPanel(nearby)
-                        } else {
-                            TicketsPanel(tickets, trackedBus = tui.only) { routeCode, number, on ->
-                                if (on) { track.trackBus(routeCode, number); sheet = Sheet.PEEK } else track.clear()
-                            }
+                    Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                        TabButton("Plan & book", tab == HomeTab.PLAN, Modifier.weight(1f), badge = null) { tab = HomeTab.PLAN; if (sheet == Sheet.FULL) sheet = Sheet.HALF }
+                        TabButton("Nearby", tab == HomeTab.NEARBY, Modifier.weight(1f), badge = null) { tab = HomeTab.NEARBY; if (sheet == Sheet.FULL) sheet = Sheet.HALF }
+                        TabButton("My tickets", tab == HomeTab.TICKETS, Modifier.weight(1f), badge = ticketsUi.view?.active?.size?.takeIf { it > 0 }) {
+                            tab = HomeTab.TICKETS; if (sheet == Sheet.FULL) sheet = Sheet.HALF
                         }
                     }
-                    // The website's sticky status bar: payment and booking progress.
-                    BookingHost(booking, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
                 }
             }
         }
@@ -489,7 +499,8 @@ private fun TabButton(text: String, selected: Boolean, modifier: Modifier, badge
     val t = LocalTokens.current
     val color = if (selected) MaterialTheme.colorScheme.primary else t.muted
     Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
+        Row(Modifier.heightIn(min = 53.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, color = color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             if (badge != null) {
                 Box(Modifier.padding(start = 6.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 6.dp)) {
@@ -497,7 +508,6 @@ private fun TabButton(text: String, selected: Boolean, modifier: Modifier, badge
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(3.dp).background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent))
     }
 }
 

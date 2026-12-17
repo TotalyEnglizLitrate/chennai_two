@@ -39,13 +39,13 @@
 
     <div id="app">
       <div id="map"></div>
+      <!-- phones only: the map is a drawer; pull this down to open it -->
+      <button id="sheet-handle" data-public class="sheet-handle" type="button" aria-expanded="false" aria-controls="map" aria-label="Open or close the map">
+        <span class="sheet-title">Map</span>
+        <span class="grip" aria-hidden="true"></span>
+      </button>
       <aside id="panel">
         <div class="panel-head">
-          <button id="sheet-handle" data-public class="sheet-handle" type="button" aria-expanded="true" aria-label="Show or hide the panel">
-            <span class="grip" aria-hidden="true"></span>
-            <span class="sheet-title">Find, book &amp; tickets</span>
-          </button>
-
           <div class="tabs" role="tablist" aria-label="Sections">
             <button id="tab-plan" data-public class="tab" role="tab" aria-selected="true" aria-controls="view-plan" type="button">Plan &amp; book</button>
             <button id="tab-nearby" class="tab" role="tab" aria-selected="false" aria-controls="view-nearby" type="button">Nearby</button>
