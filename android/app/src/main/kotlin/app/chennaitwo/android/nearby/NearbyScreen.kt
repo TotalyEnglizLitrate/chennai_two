@@ -129,7 +129,21 @@ private fun StopCard(s: StopArrivals, onRemove: (() -> Unit)?) {
                 }
             }
         }
+        if (s.scheduled.isNotEmpty()) {
+            Text("SCHEDULED", Modifier.padding(top = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = t.muted)
+            val clock = DateFormat.getTimeInstance(DateFormat.SHORT)
+            s.scheduled.take(MAX_SCHEDULED).forEachIndexed { i, sc ->
+                if (i > 0) HorizontalDivider(color = t.line)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(sc.shortName, Modifier.widthIn(min = 52.dp), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(sc.tier.orEmpty(), Modifier.weight(1f), fontSize = 12.5.sp, color = t.muted)
+                    val inSeconds = ((sc.atMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+                    Text("${clock.format(Date(sc.atMs))} · ${NearbyBuses.formatEta(inSeconds)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+        }
     }
 }
 
 private const val MAX_ROWS = 6
+private const val MAX_SCHEDULED = 4

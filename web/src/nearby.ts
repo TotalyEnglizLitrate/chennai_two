@@ -105,6 +105,41 @@ export function arrivalsFrom(routes: PassingRoute[]): Arrival[] {
   return out.sort((a, b) => a.etaSeconds - b.etaSeconds);
 }
 
+export interface Scheduled {
+  routeCode: string;
+  shortName: string;
+  tier: string | null;
+  /** When the timetable says it reaches the stop, in ms since the epoch. */
+  atMs: number;
+}
+
+/** Scheduled times can arrive in seconds or milliseconds; tell them apart by size. */
+function unixToMs(t: number): number {
+  return t > 1e12 ? t : t * 1000;
+}
+
+/**
+ * Timetabled buses for the stop that aren't already running (no live vehicle with the same number), soonest
+ * first. A time already more than a minute past is dropped. Routes that end at the stop are left out.
+ */
+export function scheduledFrom(routes: PassingRoute[], nowMs: number): Scheduled[] {
+  const out: Scheduled[] = [];
+  for (const r of routes) {
+    if (r.isLastStop) continue;
+    const live = new Set((r.liveVehicles ?? []).map((v) => v.vehicleNumber).filter(Boolean));
+    for (const v of r.schedules ?? []) {
+      if (v.vehicleNumber && live.has(v.vehicleNumber)) continue;
+      const unix = v.eta?.arrival_time_unix;
+      const eta = v.eta?.eta_seconds;
+      const atMs =
+        typeof unix === "number" && unix > 0 ? unixToMs(unix) : typeof eta === "number" && eta > 0 ? nowMs + eta * 1000 : null;
+      if (atMs === null || atMs < nowMs - 60_000) continue;
+      out.push({ routeCode: r.routeCode, shortName: r.routeShortName, tier: v.serviceTierName ?? v.serviceTierType ?? null, atMs });
+    }
+  }
+  return out.sort((a, b) => a.atMs - b.atMs);
+}
+
 /** "Due" under a minute, "7 min", "1 h 5 min". */
 export function formatEta(seconds: number): string {
   const mins = Math.round(seconds / 60);

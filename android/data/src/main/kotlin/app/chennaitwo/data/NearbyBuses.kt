@@ -30,8 +30,14 @@ data class Arrival(
     val etaSeconds: Long,
 )
 
-/** A nearby stop and its incoming buses; [arrivals] is null when that stop's call failed. */
-data class StopArrivals(val near: WatchedStop, val arrivals: List<Arrival>?)
+/** A timetabled bus for a stop that isn't running yet; [atMs] is when the timetable says it arrives. */
+data class Scheduled(val routeCode: String, val shortName: String, val tier: String?, val atMs: Long)
+
+/**
+ * A watched stop and its incoming buses; [arrivals] is null when that stop's call failed. [scheduled] are
+ * timetabled buses that aren't already among the live ones.
+ */
+data class StopArrivals(val near: WatchedStop, val arrivals: List<Arrival>?, val scheduled: List<Scheduled> = emptyList())
 
 object NearbyBuses {
     const val RADIUS_M = 500.0
@@ -95,6 +101,30 @@ object NearbyBuses {
             .sortedBy { it.etaSeconds }
             .toList()
 
+    /** Scheduled times can arrive in seconds or milliseconds; tell them apart by size. */
+    private fun unixToMs(t: Long) = if (t > 1_000_000_000_000L) t else t * 1000
+
+    /**
+     * Timetabled buses for the stop that aren't already running (no live vehicle with the same number),
+     * soonest first. A time more than a minute past is dropped. Routes that end at the stop are left out.
+     * The time comes from `arrival_time_unix`; a missing `eta_seconds` decodes as 0, so it is only a
+     * fallback when positive.
+     */
+    fun scheduledFrom(routes: List<PassingRoute>, nowMs: Long): List<Scheduled> =
+        routes.asSequence()
+            .filter { !it.isLastStop }
+            .flatMap { r ->
+                val live = r.liveVehicles.orEmpty().map { it.vehicleNumber }.filter { it.isNotBlank() }.toSet()
+                r.schedules.orEmpty().asSequence().mapNotNull { v ->
+                    if (v.vehicleNumber.isNotBlank() && v.vehicleNumber in live) return@mapNotNull null
+                    val unix = v.eta?.arrivalTimeUnix?.takeIf { it > 0 }
+                    val atMs = unix?.let(::unixToMs) ?: v.eta?.etaSeconds?.takeIf { it > 0 }?.let { nowMs + it * 1000 } ?: return@mapNotNull null
+                    if (atMs < nowMs - 60_000) null else Scheduled(r.routeCode, r.routeShortName, v.serviceTierName ?: v.serviceTierType, atMs)
+                }
+            }
+            .sortedBy { it.atMs }
+            .toList()
+
     /** "Due" under a minute, "7 min", "1 h 5 min". */
     fun formatEta(seconds: Long): String {
         if (seconds < 60) return "Due"
@@ -130,7 +160,8 @@ class NearbyRepository(private val client: ChennaiOneClient) {
             near.map { n ->
                 async {
                     try {
-                        StopArrivals(n, NearbyBuses.arrivalsFrom(client.stopRoutes(n.stop.cd)))
+                        val routes = client.stopRoutes(n.stop.cd)
+                        StopArrivals(n, NearbyBuses.arrivalsFrom(routes), NearbyBuses.scheduledFrom(routes, System.currentTimeMillis()))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: ApiException) {

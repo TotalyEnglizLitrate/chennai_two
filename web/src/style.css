@@ -1236,3 +1236,12 @@ label.track-bus input {
   padding: 0.1rem 0.5rem;
   font-size: 0.75rem;
 }
+
+.nearby-sub {
+  margin-top: 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}

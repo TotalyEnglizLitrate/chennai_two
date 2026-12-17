@@ -13,7 +13,7 @@ import {
 } from "./map.js";
 import { loadRouteMaster, type RouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
-import { arrivalsFrom, formatDistance, formatEta, loadPickedStops, savePickedStops, stopsToQuery, MAX_PICKED_STOPS, NEARBY_RADIUS_M, type Arrival, type NearbyStop } from "./nearby.js";
+import { arrivalsFrom, formatDistance, formatEta, loadPickedStops, savePickedStops, scheduledFrom, stopsToQuery, MAX_PICKED_STOPS, NEARBY_RADIUS_M, type Arrival, type Scheduled, type NearbyStop } from "./nearby.js";
 import { logBooking } from "./debugLog.js";
 import QRCode from "qrcode";
 
@@ -1298,9 +1298,9 @@ async function startMap() {
     nearbyStatusEl.textContent = text;
   }
 
-  function renderNearby(results: { near: NearbyStop; arrivals: Arrival[] | null }[]) {
+  function renderNearby(results: { near: NearbyStop; arrivals: Arrival[] | null; scheduled: Scheduled[] }[]) {
     nearbyListEl.replaceChildren(
-      ...results.map(({ near, arrivals }) => {
+      ...results.map(({ near, arrivals, scheduled }) => {
         const box = document.createElement("div");
         box.className = "nearby-stop";
         const head = document.createElement("div");
@@ -1335,7 +1335,8 @@ async function startMap() {
           d.className = "hint";
           d.textContent = "No live buses heading here right now.";
           box.append(d);
-        } else {
+        }
+        if (arrivals !== null && arrivals.length > 0) {
           for (const a of arrivals.slice(0, 6)) {
             const row = document.createElement("div");
             row.className = "nearby-row";
@@ -1349,6 +1350,28 @@ async function startMap() {
             eta.className = "nearby-eta";
             eta.textContent = formatEta(a.etaSeconds);
             row.append(route, info, eta);
+            box.append(row);
+          }
+        }
+        if (scheduled.length > 0) {
+          const sub = document.createElement("div");
+          sub.className = "nearby-sub";
+          sub.textContent = "Scheduled";
+          box.append(sub);
+          for (const sc of scheduled.slice(0, 4)) {
+            const row = document.createElement("div");
+            row.className = "nearby-row";
+            const route = document.createElement("span");
+            route.className = "nearby-route";
+            route.textContent = sc.shortName;
+            const info = document.createElement("span");
+            info.className = "nearby-info";
+            info.textContent = sc.tier ?? "";
+            const when = document.createElement("span");
+            when.className = "nearby-eta";
+            const clock = new Date(sc.atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            when.textContent = `${clock} · ${formatEta(Math.max(0, (sc.atMs - Date.now()) / 1000))}`;
+            row.append(route, info, when);
             box.append(row);
           }
         }
@@ -1374,11 +1397,12 @@ async function startMap() {
       const results = await Promise.all(
         near.map(async (n) => {
           try {
-            return { near: n, arrivals: arrivalsFrom(await client.stopRoutes(n.stop.cd)) };
+            const routes = await client.stopRoutes(n.stop.cd);
+            return { near: n, arrivals: arrivalsFrom(routes), scheduled: scheduledFrom(routes, Date.now()) };
           } catch (err) {
             if (err instanceof ApiError && err.status === 429) limited = true;
             else if (handleIfAuthError(err)) authFailed = true;
-            return { near: n, arrivals: null };
+            return { near: n, arrivals: null, scheduled: [] as Scheduled[] };
           }
         }),
       );

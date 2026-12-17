@@ -69,6 +69,23 @@ class NearbyBusesTest {
     }
 
     @Test
+    fun scheduledSkipsRunningBusesPastTimesAndTerminatingRoutes() {
+        val now = 1_800_000_000_000L
+        fun sched(n: String, unixSec: Long?, eta: Long = 0) = PassingVehicle(n, "Ordinary", null, VehicleEta(etaSeconds = eta, arrivalTimeUnix = unixSec))
+        val routes = listOf(
+            PassingRoute(
+                "r1", "19",
+                liveVehicles = listOf(vehicle("LIVE", 100)),
+                schedules = listOf(sched("LIVE", now / 1000 + 60), sched("B", now / 1000 + 1800), sched("A", now / 1000 + 600), sched("Past", now / 1000 - 600), sched("NoTime", null)),
+            ),
+            PassingRoute("r2", "5", isLastStop = true, schedules = listOf(sched("X", now / 1000 + 60))),
+        )
+        val got = NearbyBuses.scheduledFrom(routes, now)
+        assertEquals(listOf(now + 600_000, now + 1_800_000), got.map { it.atMs })
+        assertEquals("19", got.first().shortName)
+    }
+
+    @Test
     fun formatsEtas() {
         assertEquals("Due", NearbyBuses.formatEta(40))
         assertEquals("7 min", NearbyBuses.formatEta(420))
