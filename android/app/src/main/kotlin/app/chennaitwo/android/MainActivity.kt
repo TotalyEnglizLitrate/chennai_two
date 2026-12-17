@@ -99,7 +99,7 @@ private fun MapHome(app: ChennaiTwoApp, appDark: Boolean, updates: UpdateViewMod
         factory = TicketsViewModel.factory(app.tickets, app.activation) { app.auth.onInvalidToken() },
     )
     val nearby: NearbyViewModel = viewModel(
-        factory = NearbyViewModel.factory(app.nearby, vm.index, app.mapSettings) { app.auth.onInvalidToken() },
+        factory = NearbyViewModel.factory(app.nearby, vm.index, app.routeMaster.master, app.mapSettings) { app.auth.onInvalidToken() },
     )
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     MapScreen(vm, track, trip, booking, tickets, nearby, updates, appDark, onToggleAppTheme) { scope.launch { app.auth.logout() } }

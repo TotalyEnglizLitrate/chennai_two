@@ -13,7 +13,7 @@ import {
 } from "./map.js";
 import { loadRouteMaster, type RouteMaster } from "./transitData.js";
 import { wireStopAutocomplete } from "./stopSearch.js";
-import { arrivalsFrom, formatDistance, formatEta, loadPickedStops, savePickedStops, scheduledFrom, stopsToQuery, MAX_PICKED_STOPS, NEARBY_RADIUS_M, type Arrival, type Scheduled, type NearbyStop } from "./nearby.js";
+import { arrivalsFrom, formatDistance, formatEta, loadPickedStops, savePickedStops, destinationOf, scheduledFrom, stopsToQuery, MAX_PICKED_STOPS, NEARBY_RADIUS_M, type Arrival, type Scheduled, type NearbyStop } from "./nearby.js";
 import { logBooking } from "./debugLog.js";
 import QRCode from "qrcode";
 
@@ -499,6 +499,7 @@ async function startMap() {
     .then((r) => r.json())
     .catch(() => []);
   let lookupRoute: RouteMaster["lookup"] = () => undefined;
+  let routeNameOf: RouteMaster["nameOf"] = () => undefined;
 
   // Idle backdrop: all stops, hidden while a route/search is shown.
   const stopSelection = new StopSelectionLayer(map);
@@ -1300,6 +1301,56 @@ async function startMap() {
   let nearbyAt: { lat: number; lon: number } | undefined;
   let nearbyBusy = false;
   let nearbyBackoffUntil = 0;
+  type NearbyResultRow = { near: NearbyStop; arrivals: Arrival[] | null; scheduled: Scheduled[] };
+  let lastResults: NearbyResultRow[] = [];
+  const nearbyDestSel = document.getElementById("nearby-dest") as HTMLSelectElement;
+  const nearbyDestLabel = document.getElementById("nearby-dest-label")!;
+  const destOf = (code: string) => destinationOf(routeNameOf(code));
+
+  /** The destinations present in the loaded buses, for the "Going to" choices. */
+  function refreshDestinations() {
+    const dests = new Set<string>();
+    for (const r of lastResults) {
+      for (const a of r.arrivals ?? []) if (a.destination) dests.add(a.destination);
+      for (const sc of r.scheduled) if (sc.destination) dests.add(sc.destination);
+    }
+    const keep = nearbyDestSel.value;
+    nearbyDestSel.replaceChildren(new Option("Any destination", ""));
+    for (const d of [...dests].sort((a, b) => a.localeCompare(b))) nearbyDestSel.append(new Option(d, d)); // route names: Option sets text only
+    nearbyDestSel.value = dests.has(keep) ? keep : "";
+    nearbyDestLabel.hidden = dests.size === 0;
+  }
+
+  /** Applies the "Going to" choice to what was loaded; stops stay listed, with fewer (or no) buses. */
+  function filteredResults(): NearbyResultRow[] {
+    const dest = nearbyDestSel.value;
+    if (!dest) return lastResults;
+    return lastResults.map((r) => ({
+      near: r.near,
+      arrivals: r.arrivals && r.arrivals.filter((a) => a.destination === dest),
+      scheduled: r.scheduled.filter((sc) => sc.destination === dest),
+    }));
+  }
+
+  let nearbyLimited = false;
+  let nearbyUpdated = "";
+  function nearbySummary(rows: NearbyResultRow[]): string {
+    if (nearbyLimited) return "Rate limited by the server; some stops are missing. Retrying in a minute.";
+    const count = rows.reduce((n, r) => n + (r.arrivals?.length ?? 0), 0);
+    const where = nearbyAt ? ` (within ${NEARBY_RADIUS_M} m of you, or picked)` : "";
+    const dest = nearbyDestSel.value ? ` going to ${nearbyDestSel.value}` : "";
+    return `${count} bus${count === 1 ? "" : "es"}${dest} heading to ${rows.length} stop${rows.length === 1 ? "" : "s"}${where}. Updated ${nearbyUpdated}.`;
+  }
+
+  function showNearby() {
+    refreshDestinations();
+    renderNearby(filteredResults());
+    nearbySay(nearbySummary(filteredResults()));
+  }
+  nearbyDestSel.addEventListener("change", () => {
+    renderNearby(filteredResults());
+    nearbySay(nearbySummary(filteredResults()));
+  });
   let pickedStops = loadPickedStops(stopList);
   const nearbyStopInput = document.getElementById("nearby-stop-input") as HTMLInputElement;
   wireStopAutocomplete(
@@ -1357,7 +1408,7 @@ async function startMap() {
         } else if (arrivals.length === 0) {
           const d = document.createElement("div");
           d.className = "hint";
-          d.textContent = "No live buses heading here right now.";
+          d.textContent = nearbyDestSel.value ? `No live buses to ${nearbyDestSel.value} right now.` : "No live buses heading here right now.";
           box.append(d);
         }
         if (arrivals !== null && arrivals.length > 0) {
@@ -1369,7 +1420,7 @@ async function startMap() {
             route.textContent = a.shortName;
             const info = document.createElement("span");
             info.className = "nearby-info";
-            info.textContent = [a.vehicleNumber, a.tier].filter(Boolean).join(" · ");
+            info.textContent = [a.destination ? `to ${a.destination}` : null, a.vehicleNumber, a.tier].filter(Boolean).join(" · ");
             const eta = document.createElement("span");
             eta.className = "nearby-eta";
             eta.textContent = formatEta(a.etaSeconds);
@@ -1390,7 +1441,7 @@ async function startMap() {
             route.textContent = sc.shortName;
             const info = document.createElement("span");
             info.className = "nearby-info";
-            info.textContent = sc.tier ?? "";
+            info.textContent = [sc.destination ? `to ${sc.destination}` : null, sc.tier].filter(Boolean).join(" · ");
             const when = document.createElement("span");
             when.className = "nearby-eta";
             const clock = new Date(sc.atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -1422,7 +1473,7 @@ async function startMap() {
         near.map(async (n) => {
           try {
             const routes = await client.stopRoutes(n.stop.cd);
-            return { near: n, arrivals: arrivalsFrom(routes), scheduled: scheduledFrom(routes, Date.now()) };
+            return { near: n, arrivals: arrivalsFrom(routes, destOf), scheduled: scheduledFrom(routes, Date.now(), destOf) };
           } catch (err) {
             if (err instanceof ApiError && err.status === 429) limited = true;
             else if (handleIfAuthError(err)) authFailed = true;
@@ -1431,14 +1482,11 @@ async function startMap() {
         }),
       );
       if (authFailed) return;
-      renderNearby(results);
-      if (limited) {
-        nearbyBackoffUntil = Date.now() + 60_000;
-        nearbySay("Rate limited by the server; some stops are missing. Retrying in a minute.");
-      } else {
-        const count = results.reduce((n, r) => n + (r.arrivals?.length ?? 0), 0);
-        nearbySay(`${count} bus${count === 1 ? "" : "es"} heading to ${near.length} stop${near.length === 1 ? "" : "s"}${nearbyAt ? ` (within ${NEARBY_RADIUS_M} m of you, or picked)` : ""}. Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.`);
-      }
+      lastResults = results;
+      nearbyLimited = limited;
+      nearbyUpdated = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (limited) nearbyBackoffUntil = Date.now() + 60_000;
+      showNearby();
     } finally {
       nearbyBusy = false;
       nearbyRefreshBtn.disabled = false;
@@ -1699,7 +1747,9 @@ async function startMap() {
   onSignedIn = async () => {
     statusEl.textContent = "Loading route data...";
     try {
-      lookupRoute = (await loadRouteMaster(client)).lookup;
+      const master = await loadRouteMaster(client);
+      lookupRoute = master.lookup;
+      routeNameOf = master.nameOf;
       statusEl.textContent = "";
     } catch (err) {
       if (!handleIfAuthError(err)) statusEl.textContent = `Failed to load route data: ${err instanceof Error ? err.message : String(err)}`;

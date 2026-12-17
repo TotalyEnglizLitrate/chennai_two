@@ -19,11 +19,14 @@ data class RouteVariant(val code: String, val longName: String)
 class RouteMaster(routes: List<RouteMasterEntry>) {
     private val byNumber: Map<String, List<RouteVariant>>
     private val displayNames: Map<String, String>
+    private val longNames: Map<String, String>
 
     init {
         val variants = LinkedHashMap<String, MutableList<RouteVariant>>()
         val names = HashMap<String, String>()
+        val long = HashMap<String, String>()
         for (r in routes.filter { it.vt == "BUS" }) {
+            long.putIfAbsent(r.cd, r.lN)
             val key = key(r.sN)
             if (key.isEmpty()) continue
             names.putIfAbsent(key, r.sN.trim())
@@ -32,9 +35,13 @@ class RouteMaster(routes: List<RouteMasterEntry>) {
         }
         byNumber = variants
         displayNames = names
+        longNames = long
     }
 
     val size: Int get() = byNumber.size
+
+    /** A route's long name ("A To B") by route code, or null when the code isn't in the snapshot. */
+    fun nameOf(routeCode: String): String? = longNames[routeCode]
 
     fun lookup(busNumber: String): List<RouteVariant> = byNumber[key(busNumber)].orEmpty()
 

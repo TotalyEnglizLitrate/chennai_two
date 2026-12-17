@@ -77,16 +77,28 @@ export function savePickedStops(picked: StopMasterEntry[]) {
   localStorage.setItem(PICKED_KEY, JSON.stringify(picked.map((s) => s.cd)));
 }
 
+/** Where a route ends, from its long name ("A To B" gives "B"); null when the name doesn't say. */
+export function destinationOf(longName: string | undefined): string | null {
+  if (!longName) return null;
+  const parts = longName.split(/\s+to\s+/i);
+  const last = parts.length > 1 ? parts[parts.length - 1].trim() : "";
+  return last || null;
+}
+
+/** Looks up a route's destination by its code. */
+export type DestinationOf = (routeCode: string) => string | null;
+
 export interface Arrival {
   routeCode: string;
   shortName: string;
+  destination: string | null;
   vehicleNumber: string;
   tier: string | null;
   etaSeconds: number;
 }
 
 /** Live buses still to reach the stop, soonest first. Routes that end at the stop, and vehicles without an ETA, are left out. */
-export function arrivalsFrom(routes: PassingRoute[]): Arrival[] {
+export function arrivalsFrom(routes: PassingRoute[], destOf: DestinationOf = () => null): Arrival[] {
   const out: Arrival[] = [];
   for (const r of routes) {
     if (r.isLastStop) continue;
@@ -96,6 +108,7 @@ export function arrivalsFrom(routes: PassingRoute[]): Arrival[] {
       out.push({
         routeCode: r.routeCode,
         shortName: r.routeShortName,
+        destination: destOf(r.routeCode),
         vehicleNumber: v.vehicleNumber,
         tier: v.serviceTierName ?? v.serviceTierType ?? null,
         etaSeconds: eta,
@@ -108,6 +121,7 @@ export function arrivalsFrom(routes: PassingRoute[]): Arrival[] {
 export interface Scheduled {
   routeCode: string;
   shortName: string;
+  destination: string | null;
   tier: string | null;
   /** When the timetable says it reaches the stop, in ms since the epoch. */
   atMs: number;
@@ -122,7 +136,7 @@ function unixToMs(t: number): number {
  * Timetabled buses for the stop that aren't already running (no live vehicle with the same number), soonest
  * first. A time already more than a minute past is dropped. Routes that end at the stop are left out.
  */
-export function scheduledFrom(routes: PassingRoute[], nowMs: number): Scheduled[] {
+export function scheduledFrom(routes: PassingRoute[], nowMs: number, destOf: DestinationOf = () => null): Scheduled[] {
   const out: Scheduled[] = [];
   for (const r of routes) {
     if (r.isLastStop) continue;
@@ -134,7 +148,7 @@ export function scheduledFrom(routes: PassingRoute[], nowMs: number): Scheduled[
       const atMs =
         typeof unix === "number" && unix > 0 ? unixToMs(unix) : typeof eta === "number" && eta > 0 ? nowMs + eta * 1000 : null;
       if (atMs === null || atMs < nowMs - 60_000) continue;
-      out.push({ routeCode: r.routeCode, shortName: r.routeShortName, tier: v.serviceTierName ?? v.serviceTierType ?? null, atMs });
+      out.push({ routeCode: r.routeCode, shortName: r.routeShortName, destination: destOf(r.routeCode), tier: v.serviceTierName ?? v.serviceTierType ?? null, atMs });
     }
   }
   return out.sort((a, b) => a.atMs - b.atMs);

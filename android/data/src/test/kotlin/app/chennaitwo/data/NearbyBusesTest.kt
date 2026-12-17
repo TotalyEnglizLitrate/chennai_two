@@ -86,6 +86,25 @@ class NearbyBusesTest {
     }
 
     @Test
+    fun destinationComesFromTheLongNameAndFiltersBuses() {
+        assertEquals("KILAMBAKKAM BUS TERMINUS", NearbyBuses.destinationOf("ISLAND GROUND To KILAMBAKKAM BUS TERMINUS"))
+        assertEquals("B", NearbyBuses.destinationOf("A to X to B"))
+        assertNull(NearbyBuses.destinationOf("No separator"))
+        assertNull(NearbyBuses.destinationOf(null))
+
+        val names = mapOf("r1" to "A To Tambaram", "r2" to "A To Broadway")
+        val routes = listOf(
+            PassingRoute("r1", "19", liveVehicles = listOf(vehicle("X", 100))),
+            PassingRoute("r2", "7H", liveVehicles = listOf(vehicle("Y", 200))),
+        )
+        val stop = StopArrivals(WatchedStop(stop("s", 0.0), 0.0), NearbyBuses.arrivalsFrom(routes) { names[it]?.let(NearbyBuses::destinationOf) })
+        assertEquals(listOf("Broadway", "Tambaram"), NearbyBuses.destinations(listOf(stop)))
+        val only = NearbyBuses.filterByDestination(listOf(stop), "Tambaram").single()
+        assertEquals(listOf("X"), only.arrivals!!.map { it.vehicleNumber })
+        assertEquals(2, NearbyBuses.filterByDestination(listOf(stop), null).single().arrivals!!.size)
+    }
+
+    @Test
     fun formatsEtas() {
         assertEquals("Due", NearbyBuses.formatEta(40))
         assertEquals("7 min", NearbyBuses.formatEta(420))

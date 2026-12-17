@@ -32,7 +32,15 @@ function buildIndex(snapshot: RouteMasterSnapshot): Record<string, RouteVariant[
 
 export interface RouteMaster {
   lookup: (busNumber: string) => RouteVariant[] | undefined;
+  /** A route's long name ("A To B") by route code, for showing where a bus is heading. */
+  nameOf: (routeCode: string) => string | undefined;
   stops: StopMasterEntry[];
+}
+
+function nameIndex(byShortName: Record<string, RouteVariant[]>): (routeCode: string) => string | undefined {
+  const names = new Map<string, string>();
+  for (const variants of Object.values(byShortName)) for (const v of variants) names.set(v.code, v.longName);
+  return (code) => names.get(code);
 }
 
 /**
@@ -50,6 +58,7 @@ export async function loadRouteMaster(client: ChennaiOneClient): Promise<RouteMa
     if (cached.sha256 === asset.sha256) {
       return {
         lookup: (busNumber) => cached.byShortName[busNumber.trim().toLowerCase()],
+        nameOf: nameIndex(cached.byShortName),
         stops: cached.stops,
       };
     }
@@ -68,5 +77,5 @@ export async function loadRouteMaster(client: ChennaiOneClient): Promise<RouteMa
     // Quota exceeded: skip caching.
   }
 
-  return { lookup: (busNumber) => byShortName[busNumber.trim().toLowerCase()], stops: snapshot.ss };
+  return { lookup: (busNumber) => byShortName[busNumber.trim().toLowerCase()], nameOf: nameIndex(byShortName), stops: snapshot.ss };
 }

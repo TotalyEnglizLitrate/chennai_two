@@ -25,13 +25,15 @@ data class WatchedStop(val stop: StopMasterEntry, val distanceM: Double?, val pi
 data class Arrival(
     val routeCode: String,
     val shortName: String,
+    /** Where the route ends (from its long name); null when unknown. */
+    val destination: String?,
     val vehicleNumber: String,
     val tier: String?,
     val etaSeconds: Long,
 )
 
 /** A timetabled bus for a stop that isn't running yet; [atMs] is when the timetable says it arrives. */
-data class Scheduled(val routeCode: String, val shortName: String, val tier: String?, val atMs: Long)
+data class Scheduled(val routeCode: String, val shortName: String, val destination: String?, val tier: String?, val atMs: Long)
 
 /**
  * A watched stop and its incoming buses; [arrivals] is null when that stop's call failed. [scheduled] are
@@ -89,13 +91,13 @@ object NearbyBuses {
     }
 
     /** Live buses still to reach the stop, soonest first. Routes that end at the stop, and vehicles without an ETA, are left out. */
-    fun arrivalsFrom(routes: List<PassingRoute>): List<Arrival> =
+    fun arrivalsFrom(routes: List<PassingRoute>, destOf: (String) -> String? = { null }): List<Arrival> =
         routes.asSequence()
             .filter { !it.isLastStop }
             .flatMap { r ->
                 r.liveVehicles.orEmpty().asSequence().mapNotNull { v ->
                     val eta = v.eta?.etaSeconds?.takeIf { it >= 0 } ?: return@mapNotNull null
-                    Arrival(r.routeCode, r.routeShortName, v.vehicleNumber, v.serviceTierName ?: v.serviceTierType, eta)
+                    Arrival(r.routeCode, r.routeShortName, destOf(r.routeCode), v.vehicleNumber, v.serviceTierName ?: v.serviceTierType, eta)
                 }
             }
             .sortedBy { it.etaSeconds }
@@ -110,7 +112,7 @@ object NearbyBuses {
      * The time comes from `arrival_time_unix`; a missing `eta_seconds` decodes as 0, so it is only a
      * fallback when positive.
      */
-    fun scheduledFrom(routes: List<PassingRoute>, nowMs: Long): List<Scheduled> =
+    fun scheduledFrom(routes: List<PassingRoute>, nowMs: Long, destOf: (String) -> String? = { null }): List<Scheduled> =
         routes.asSequence()
             .filter { !it.isLastStop }
             .flatMap { r ->
@@ -119,11 +121,27 @@ object NearbyBuses {
                     if (v.vehicleNumber.isNotBlank() && v.vehicleNumber in live) return@mapNotNull null
                     val unix = v.eta?.arrivalTimeUnix?.takeIf { it > 0 }
                     val atMs = unix?.let(::unixToMs) ?: v.eta?.etaSeconds?.takeIf { it > 0 }?.let { nowMs + it * 1000 } ?: return@mapNotNull null
-                    if (atMs < nowMs - 60_000) null else Scheduled(r.routeCode, r.routeShortName, v.serviceTierName ?: v.serviceTierType, atMs)
+                    if (atMs < nowMs - 60_000) null else Scheduled(r.routeCode, r.routeShortName, destOf(r.routeCode), v.serviceTierName ?: v.serviceTierType, atMs)
                 }
             }
             .sortedBy { it.atMs }
             .toList()
+
+    private val TO = Regex("\\s+to\\s+", RegexOption.IGNORE_CASE)
+
+    /** Where a route ends, from its long name ("A To B" gives "B"); null when the name doesn't say. */
+    fun destinationOf(longName: String?): String? =
+        longName?.split(TO)?.takeIf { it.size > 1 }?.last()?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** The destinations present in the loaded buses, sorted, for the "Going to" choices. */
+    fun destinations(stops: List<StopArrivals>): List<String> =
+        stops.flatMap { s -> s.arrivals.orEmpty().mapNotNull { it.destination } + s.scheduled.mapNotNull { it.destination } }
+            .distinct().sortedBy { it.lowercase() }
+
+    /** Keeps only the buses heading to [dest] (everything when null). Stops stay listed, with fewer or no buses. */
+    fun filterByDestination(stops: List<StopArrivals>, dest: String?): List<StopArrivals> =
+        if (dest == null) stops
+        else stops.map { s -> s.copy(arrivals = s.arrivals?.filter { it.destination == dest }, scheduled = s.scheduled.filter { it.destination == dest }) }
 
     /** "Due" under a minute, "7 min", "1 h 5 min". */
     fun formatEta(seconds: Long): String {
@@ -152,6 +170,7 @@ class NearbyRepository(private val client: ChennaiOneClient) {
         lat: Double?,
         lon: Double?,
         picked: List<StopMasterEntry> = emptyList(),
+        destOf: (String) -> String? = { null },
     ): NearbyResult {
         val near = NearbyBuses.stopsToQuery(stops, lat, lon, picked)
         var expired = false
@@ -161,7 +180,7 @@ class NearbyRepository(private val client: ChennaiOneClient) {
                 async {
                     try {
                         val routes = client.stopRoutes(n.stop.cd)
-                        StopArrivals(n, NearbyBuses.arrivalsFrom(routes), NearbyBuses.scheduledFrom(routes, System.currentTimeMillis()))
+                        StopArrivals(n, NearbyBuses.arrivalsFrom(routes, destOf), NearbyBuses.scheduledFrom(routes, System.currentTimeMillis(), destOf))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: ApiException) {

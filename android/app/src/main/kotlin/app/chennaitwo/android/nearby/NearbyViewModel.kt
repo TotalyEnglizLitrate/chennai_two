@@ -8,6 +8,7 @@ import app.chennaitwo.api.StopMasterEntry
 import app.chennaitwo.data.NearbyBuses
 import app.chennaitwo.data.NearbyRepository
 import app.chennaitwo.data.NearbyResult
+import app.chennaitwo.data.RouteMaster
 import app.chennaitwo.data.StopArrivals
 import app.chennaitwo.data.StopIndex
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,8 @@ data class NearbyUi(
     val updatedAtMs: Long = 0,
     /** The stops the rider chose to watch, in the order picked. */
     val picked: List<StopMasterEntry> = emptyList(),
+    /** The "Going to" choice: only buses ending their route here are shown; null shows all. */
+    val destination: String? = null,
     val query: String = "",
     val suggestions: List<StopMasterEntry> = emptyList(),
 )
@@ -36,6 +39,7 @@ data class NearbyUi(
 class NearbyViewModel(
     private val repo: NearbyRepository,
     private val index: StateFlow<StopIndex?>,
+    private val routeMaster: StateFlow<RouteMaster?>,
     private val settings: MapSettings,
     private val onAuthExpired: suspend () -> Unit,
     private val nowMs: () -> Long = System::currentTimeMillis,
@@ -54,6 +58,8 @@ class NearbyViewModel(
             if (picked.isNotEmpty()) refresh()
         }
     }
+
+    fun setDestination(dest: String?) = _ui.update { it.copy(destination = dest) }
 
     fun onQuery(q: String) {
         val picked = _ui.value.picked.mapTo(HashSet()) { it.cd }
@@ -89,7 +95,7 @@ class NearbyViewModel(
         _ui.update { it.copy(loading = true) }
         viewModelScope.launch {
             try {
-                when (val r = repo.load(stops, at?.first, at?.second, _ui.value.picked)) {
+                when (val r = repo.load(stops, at?.first, at?.second, _ui.value.picked) { code -> NearbyBuses.destinationOf(routeMaster.value?.nameOf(code)) }) {
                     NearbyResult.AuthExpired -> onAuthExpired()
                     is NearbyResult.Loaded -> {
                         r.rateLimitedForMs?.let { backoffUntilMs = nowMs() + it }
@@ -111,10 +117,10 @@ class NearbyViewModel(
     }
 
     companion object {
-        fun factory(repo: NearbyRepository, index: StateFlow<StopIndex?>, settings: MapSettings, onAuthExpired: suspend () -> Unit) =
+        fun factory(repo: NearbyRepository, index: StateFlow<StopIndex?>, routeMaster: StateFlow<RouteMaster?>, settings: MapSettings, onAuthExpired: suspend () -> Unit) =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = NearbyViewModel(repo, index, settings, onAuthExpired) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = NearbyViewModel(repo, index, routeMaster, settings, onAuthExpired) as T
             }
     }
 }

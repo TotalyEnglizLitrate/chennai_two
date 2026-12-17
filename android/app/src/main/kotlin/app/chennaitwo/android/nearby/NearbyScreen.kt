@@ -35,6 +35,7 @@ import app.chennaitwo.android.ui.LocalTokens
 import app.chennaitwo.android.ui.PlainButton
 import app.chennaitwo.android.ui.PrimaryButton
 import app.chennaitwo.android.ui.Section
+import app.chennaitwo.android.ui.Select
 import app.chennaitwo.android.ui.Suggestions
 import app.chennaitwo.data.NearbyBuses
 import app.chennaitwo.data.StopArrivals
@@ -98,17 +99,30 @@ fun NearbyPanel(vm: NearbyViewModel) {
             !ui.loaded -> if (ui.picked.isNotEmpty() || (permitted && gpsOn)) Hint("Loading…")
             ui.stops.isEmpty() -> Hint(if (permitted && gpsOn) "No bus stops within 500 m of you. Add a stop above to watch it." else "Add a stop above to see its incoming buses.")
             else -> {
-                val buses = ui.stops.sumOf { it.arrivals?.size ?: 0 }
+                val destinations = NearbyBuses.destinations(ui.stops)
+                // A choice that no longer exists after a refresh falls back to "any".
+                val dest = ui.destination?.takeIf { it in destinations }
+                val shown = NearbyBuses.filterByDestination(ui.stops, dest)
+                if (destinations.isNotEmpty()) {
+                    Select(
+                        "Going to",
+                        dest.orEmpty(),
+                        listOf("" to "Any destination") + destinations.map { it to it },
+                        { vm.setDestination(it.ifEmpty { null }) },
+                    )
+                }
+                val buses = shown.sumOf { it.arrivals?.size ?: 0 }
                 val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(ui.updatedAtMs))
-                Hint("$buses bus${if (buses == 1) "" else "es"} heading to ${ui.stops.size} stop${if (ui.stops.size == 1) "" else "s"}. Updated $time.")
-                ui.stops.forEach { s -> StopCard(s, onRemove = if (s.near.picked) ({ vm.unpick(s.near.stop) }) else null) }
+                val to = if (dest != null) " going to $dest" else ""
+                Hint("$buses bus${if (buses == 1) "" else "es"}$to heading to ${shown.size} stop${if (shown.size == 1) "" else "s"}. Updated $time.")
+                shown.forEach { s -> StopCard(s, dest, onRemove = if (s.near.picked) ({ vm.unpick(s.near.stop) }) else null) }
             }
         }
     }
 }
 
 @Composable
-private fun StopCard(s: StopArrivals, onRemove: (() -> Unit)?) {
+private fun StopCard(s: StopArrivals, dest: String?, onRemove: (() -> Unit)?) {
     val t = LocalTokens.current
     Section(null) {
         Row(verticalAlignment = Alignment.Top) {
@@ -119,12 +133,12 @@ private fun StopCard(s: StopArrivals, onRemove: (() -> Unit)?) {
         val arrivals = s.arrivals
         when {
             arrivals == null -> Hint("Couldn't load this stop.")
-            arrivals.isEmpty() -> Hint("No live buses heading here right now.")
+            arrivals.isEmpty() -> Hint(if (dest != null) "No live buses to $dest right now." else "No live buses heading here right now.")
             else -> arrivals.take(MAX_ROWS).forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(color = t.line)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(a.shortName, Modifier.widthIn(min = 52.dp), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
-                    Text(listOfNotNull(a.vehicleNumber.ifBlank { null }, a.tier).joinToString(" · "), Modifier.weight(1f), fontSize = 12.5.sp, color = t.muted)
+                    Text(listOfNotNull(a.destination?.let { "to $it" }, a.vehicleNumber.ifBlank { null }, a.tier).joinToString(" · "), Modifier.weight(1f), fontSize = 12.5.sp, color = t.muted)
                     Text(NearbyBuses.formatEta(a.etaSeconds), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
             }
@@ -136,7 +150,7 @@ private fun StopCard(s: StopArrivals, onRemove: (() -> Unit)?) {
                 if (i > 0) HorizontalDivider(color = t.line)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(sc.shortName, Modifier.widthIn(min = 52.dp), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.primary)
-                    Text(sc.tier.orEmpty(), Modifier.weight(1f), fontSize = 12.5.sp, color = t.muted)
+                    Text(listOfNotNull(sc.destination?.let { "to $it" }, sc.tier).joinToString(" · "), Modifier.weight(1f), fontSize = 12.5.sp, color = t.muted)
                     val inSeconds = ((sc.atMs - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
                     Text("${clock.format(Date(sc.atMs))} · ${NearbyBuses.formatEta(inSeconds)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
